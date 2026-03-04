@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.pkl
+venv/
+.env
+node_modules/
+*.env
+.env.local
