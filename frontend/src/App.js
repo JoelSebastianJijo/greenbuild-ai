@@ -32,6 +32,9 @@ export default function App() {
   const [reasoning, setReasoning] = useState(null);
   const [localContext, setLocalContext] = useState(null);
   const [expandedReasoning, setExpandedReasoning] = useState({});
+  const [trackerMaterial, setTrackerMaterial] = useState("concrete");
+  const [trackerResult, setTrackerResult] = useState(null);
+  const [loadingTracker, setLoadingTracker] = useState(false);
   const [loading, setLoading] = useState({
     extract: false,
     negotiate: false,
@@ -55,7 +58,6 @@ export default function App() {
         max_duration: p.duration,
         min_sustainability: 60,
       });
-      // Auto-fetch local context
       fetchLocalContext(p.location, p.climate_zone, p.building_type);
     } catch (e) {
       setError("Extraction failed. Check your backend.");
@@ -89,7 +91,6 @@ export default function App() {
       });
       setOptions(res.data.options);
       setBestOption(res.data.best_option);
-      // Auto-fetch reasoning
       fetchReasoning(editedParams, res.data.options, res.data.best_option);
     } catch (e) {
       setError("Negotiation failed. Check your backend.");
@@ -109,6 +110,21 @@ export default function App() {
       setReasoning(res.data.reasoning);
     } catch (e) {}
     setLoading((l) => ({ ...l, reasoning: false }));
+  };
+
+  // ── Tracker ────────────────────────────────────────────────────────────────
+  const handleTracker = async () => {
+    setLoadingTracker(true);
+    try {
+      const res = await axios.post(`${API}/tracker`, {
+        params: { ...editedParams, material: trackerMaterial },
+        max_budget: Number(constraints.max_budget),
+        max_duration: Number(constraints.max_duration),
+        min_sustainability: Number(constraints.min_sustainability),
+      });
+      setTrackerResult(res.data);
+    } catch (e) {}
+    setLoadingTracker(false);
   };
 
   // ── PDF Export ─────────────────────────────────────────────────────────────
@@ -235,7 +251,7 @@ export default function App() {
         {/* Section 1 — Brief Input */}
         <section style={{ background: "#1e293b", borderRadius: 12, padding: 24, marginBottom: 24, border: "1px solid #334155" }}>
           <h2 style={{ margin: "0 0 8px", fontSize: 18, color: "#f1f5f9" }}>Step 1 — Paste Project Brief</h2>
-          <p style={{ color: "#64748b", fontSize: 13, margin: "0 0 16px" }}>Raw text, no formatting needed. Claude will extract all parameters automatically.</p>
+          <p style={{ color: "#64748b", fontSize: 13, margin: "0 0 16px" }}>Raw text, no formatting needed. AI will extract all parameters automatically.</p>
           <textarea
             rows={6}
             placeholder="The proposed development is a 5-storey commercial office building in Kochi with a total floor area of 6,000 m²..."
@@ -461,10 +477,61 @@ export default function App() {
           </section>
         )}
 
-        {/* Section 6 — Export */}
+        {/* Section 6 — Live Tracker */}
+        {options && (
+          <section style={{ background: "#1e293b", borderRadius: 12, padding: 24, marginBottom: 24, border: "1px solid #334155" }}>
+            <h2 style={{ margin: "0 0 8px", fontSize: 18, color: "#f1f5f9" }}>Step 6 — Live Sustainability Tracker</h2>
+            <p style={{ color: "#64748b", fontSize: 13, margin: "0 0 16px" }}>Simulate a material substitution during construction and see the impact instantly.</p>
+            <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 16 }}>
+              <div style={{ background: "#0f172a", borderRadius: 8, padding: 12, border: "1px solid #334155" }}>
+                <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4, textTransform: "uppercase", letterSpacing: 1 }}>Substitute Material</div>
+                <select
+                  value={trackerMaterial}
+                  onChange={(e) => setTrackerMaterial(e.target.value)}
+                  style={{ background: "#1e293b", border: "none", color: "#e2e8f0", fontSize: 14, padding: "4px 0" }}
+                >
+                  {["concrete", "steel", "wood", "clt", "composite", "recycled_aggregate"].map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              </div>
+              <button
+                onClick={handleTracker}
+                disabled={loadingTracker}
+                style={{ background: loadingTracker ? "#334155" : "#0891b2", color: "#fff", border: "none", borderRadius: 8, padding: "10px 24px", fontSize: 14, fontWeight: 600, cursor: "pointer" }}
+              >
+                {loadingTracker ? "Recalculating..." : "Recalculate Impact →"}
+              </button>
+            </div>
+            {trackerResult && (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12 }}>
+                {[
+                  { label: "Material", value: trackerResult.material.toUpperCase(), color: "#e2e8f0" },
+                  { label: "Cost (Rs)", value: Math.round(trackerResult.cost).toLocaleString(), color: "#e2e8f0" },
+                  { label: "Carbon (kg CO2)", value: Math.round(trackerResult.embodied_carbon).toLocaleString(), color: "#e2e8f0" },
+                  { label: "Sustainability Score", value: `${trackerResult.sustainability_score.toFixed(1)}/100`, color: GRADE_COLOR[trackerResult.grade] },
+                  { label: "Grade", value: trackerResult.grade, color: GRADE_COLOR[trackerResult.grade] },
+                  { label: "Meets Target", value: trackerResult.meets_target ? "✓ Yes" : "✗ No", color: trackerResult.meets_target ? "#10b981" : "#ef4444" },
+                ].map(({ label, value, color }) => (
+                  <div key={label} style={{ background: "#0f172a", borderRadius: 8, padding: 12, border: "1px solid #334155" }}>
+                    <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4, textTransform: "uppercase", letterSpacing: 1 }}>{label}</div>
+                    <div style={{ fontSize: 15, fontWeight: 700, color }}>{value}</div>
+                  </div>
+                ))}
+                {trackerResult.suggestion && (
+                  <div style={{ gridColumn: "1 / -1", background: "#1c1917", border: "1px solid #f59e0b", borderRadius: 8, padding: "12px 16px", fontSize: 13, color: "#fbbf24" }}>
+                    💡 {trackerResult.suggestion}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Section 7 — Export */}
         {options && reasoning && (
           <section style={{ background: "#1e293b", borderRadius: 12, padding: 24, border: "1px solid #334155" }}>
-            <h2 style={{ margin: "0 0 8px", fontSize: 18, color: "#f1f5f9" }}>Step 6 — Export Reports</h2>
+            <h2 style={{ margin: "0 0 8px", fontSize: 18, color: "#f1f5f9" }}>Step 7 — Export Reports</h2>
             <p style={{ color: "#64748b", fontSize: 13, margin: "0 0 16px" }}>Two versions of the same analysis — one for engineers, one for stakeholders.</p>
             <div style={{ display: "flex", gap: 12 }}>
               <button

@@ -337,8 +337,8 @@ def tracker(body: NegotiateInput):
     pred = predict_for_material(body.params, body.params.material)
     pred["grade"] = score_to_grade(pred["sustainability_score"])
 
-    meets_target = pred["sustainability_score"] >= body.min_sustainability
-    delta_budget = round((pred["cost"] - body.max_budget) / body.max_budget * 100, 1)
+    meets_target = bool(pred["sustainability_score"] >= body.min_sustainability)
+    delta_budget = round(float(pred["cost"] - body.max_budget) / body.max_budget * 100, 1)
 
     suggestion = ""
     if not meets_target:
