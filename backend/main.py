@@ -1611,10 +1611,10 @@ def analyse_dxf(body: DXFInput):
 
     # Parse openings (doors, windows, ventilators)
     doors, windows, ventilators = [], [], []
-    opening_table = False
+
+    # Method 1: scan MTEXT/TEXT labels for explicit size annotations
     for t in all_text:
         m_size = _re.search(r'(\d+)[xX×](\d+)', t)
-        m_nos  = _re.search(r'\b(\d+)\b', t)
         if 'DOOR' in t.upper() or _re.match(r'D\d', t.strip()):
             if m_size:
                 doors.append({"size": t.strip(), "w": int(m_size.group(1)), "h": int(m_size.group(2))})
@@ -1624,6 +1624,80 @@ def analyse_dxf(body: DXFInput):
         elif 'VENTILATOR' in t.upper() or t.strip().startswith('V'):
             if m_size:
                 ventilators.append({"size": t.strip(), "w": int(m_size.group(1)), "h": int(m_size.group(2))})
+
+    # Method 2: scan TEXT entities (group code 1 under entity 0=TEXT)
+    text_entities = []
+    i = 0
+    while i < len(lines):
+        if lines[i].strip() == '0' and i+1 < len(lines) and lines[i+1].strip() in ('TEXT', 'ATTDEF', 'ATTRIB'):
+            j = i + 2
+            txt_val = ""
+            while j < len(lines) - 1:
+                code = lines[j].strip()
+                if code == '0': break
+                if code == '1': txt_val = lines[j+1].strip()
+                j += 2
+            if txt_val:
+                text_entities.append(txt_val)
+            i = j
+        else:
+            i += 1
+
+    for t in text_entities:
+        m_size = _re.search(r'(\d+)[xX×](\d+)', t)
+        if 'DOOR' in t.upper() or _re.match(r'^D\d', t.strip()):
+            if m_size:
+                doors.append({"size": t.strip(), "w": int(m_size.group(1)), "h": int(m_size.group(2))})
+            elif not m_size:
+                doors.append({"size": t.strip(), "w": 900, "h": 2100})  # standard size fallback
+        elif 'WINDOW' in t.upper() or _re.match(r'^W\d', t.strip()):
+            if m_size:
+                windows.append({"size": t.strip(), "w": int(m_size.group(1)), "h": int(m_size.group(2))})
+            elif not m_size:
+                windows.append({"size": t.strip(), "w": 1200, "h": 1000})
+        elif 'VENT' in t.upper() or _re.match(r'^V\d', t.strip()):
+            if m_size:
+                ventilators.append({"size": t.strip(), "w": int(m_size.group(1)), "h": int(m_size.group(2))})
+
+    # Method 3: scan INSERT block names (most DXF files place doors/windows as block inserts)
+    i = 0
+    while i < len(lines):
+        if lines[i].strip() == '0' and i+1 < len(lines) and lines[i+1].strip() == 'INSERT':
+            j = i + 2
+            block_name = ""
+            while j < len(lines) - 1:
+                code = lines[j].strip()
+                if code == '0': break
+                if code == '2': block_name = lines[j+1].strip().upper()
+                j += 2
+            if block_name:
+                m_size = _re.search(r'(\d+)[xX×](\d+)', block_name)
+                if _re.match(r'^D\d|^DR|DOOR', block_name):
+                    w, h = (int(m_size.group(1)), int(m_size.group(2))) if m_size else (900, 2100)
+                    doors.append({"size": block_name, "w": w, "h": h})
+                elif _re.match(r'^W\d|^WIN|WINDOW', block_name):
+                    w, h = (int(m_size.group(1)), int(m_size.group(2))) if m_size else (1200, 1000)
+                    windows.append({"size": block_name, "w": w, "h": h})
+                elif _re.match(r'^V\d|^VEN|VENT', block_name):
+                    w, h = (int(m_size.group(1)), int(m_size.group(2))) if m_size else (600, 400)
+                    ventilators.append({"size": block_name, "w": w, "h": h})
+            i = j
+        else:
+            i += 1
+
+    # Deduplicate by size label
+    def dedup(lst):
+        seen = set()
+        out = []
+        for item in lst:
+            key = item["size"]
+            if key not in seen:
+                seen.add(key)
+                out.append(item)
+        return out
+    doors = dedup(doors)
+    windows = dedup(windows)
+    ventilators = dedup(ventilators)
 
     # Parse slab/structural specs
     slab_thickness_cm = None

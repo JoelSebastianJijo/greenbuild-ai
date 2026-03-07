@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import axios from "axios";
 import jsPDF from "jspdf";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Cell } from "recharts";
-import { ClipboardList, SlidersHorizontal, BarChart2, Layers, MapPin, GitCompare, Truck, MessageSquare, Download, Building2, CloudSun, Microscope, Wrench, CircleDollarSign, ClipboardCheck, Anchor, Frame, Square, Home, BrainCircuit, AlertTriangle, Lightbulb, Lock, Search, FolderOpen, FileText, Globe, HardHat, Mountain, CheckCircle2, XCircle, Info, Leaf, RotateCcw, Store, ChevronRight, Zap, Calendar, Shield } from "lucide-react";
+import { ClipboardList, SlidersHorizontal, BarChart2, Layers, MapPin, GitCompare, Truck, MessageSquare, Download, Building2, CloudSun, Microscope, Wrench, CircleDollarSign, ClipboardCheck, Anchor, Frame, Square, Home, BrainCircuit, AlertTriangle, Lightbulb, Lock, Search, FolderOpen, FileText, Globe, HardHat, Mountain, CheckCircle2, XCircle, Info, Leaf, RotateCcw, Store, ChevronRight, Zap, Calendar, Shield, LogIn, Wind } from "lucide-react";
 
 const API = "http://localhost:8000";
 
@@ -1513,8 +1513,8 @@ function ParamsPanel({ editedParams, constraints, loading, updateParam, updateCo
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {[
                     `${dxfResult.geometry.floor_area_m2}m² floor area`,
-                    `${dxfResult.openings.doors.length} doors`,
-                    `${dxfResult.openings.windows.length} windows`,
+                    dxfResult.openings.doors.length > 0 ? `${dxfResult.openings.doors.length} doors` : "doors — AI suggested",
+                    dxfResult.openings.windows.length > 0 ? `${dxfResult.openings.windows.length} windows` : "windows — AI suggested",
                     `WWR ${dxfResult.openings.wwr_pct}%`,
                   ].map(t => (
                     <span key={t} style={{ fontSize: 11, fontWeight: 600, color: C.accent, background: `${C.accent}12`, padding: "3px 10px", borderRadius: 20 }}>{t}</span>
@@ -2269,6 +2269,53 @@ const SITE_TABS = [
 
 function SiteAnalysisPanel({ editedParams, options, siteParams, updateSP, onNav, complianceInputs, updateCI, complianceResult, loadingCompliance, onCompliance, dxfResult }) {
   const [activeTab, setActiveTab] = useState("soil");
+  const [dxfAiExpanded, setDxfAiExpanded] = useState(false);
+  const [openingSuggestions, setOpeningSuggestions] = useState(null);
+  const [loadingOpenings, setLoadingOpenings] = useState(false);
+
+  const fetchOpeningSuggestions = async () => {
+    if (!dxfResult) return;
+    setLoadingOpenings(true);
+    try {
+      const prompt = `You are a sustainable building design expert. Based on this building's DXF analysis data, recommend the optimal number, size, and placement of windows and doors.
+
+Building Data:
+- Floor Area: ${dxfResult.geometry?.floor_area_m2} m²
+- Wall Area: ${dxfResult.geometry?.gross_wall_area} m²
+- Footprint: ${dxfResult.geometry?.width_m}m × ${dxfResult.geometry?.height_m}m
+- Rooms: ${dxfResult.rooms?.map(r => `${r.name}${r.area_m2 ? ` (${r.area_m2}m²)` : ""}`).join(", ") || "Not detected"}
+- Climate Zone: ${editedParams?.climate_zone || "composite"}
+- Location: ${editedParams?.location || "South India"}
+- Baseline Cooling Load: ${dxfResult.thermal?.cooling_load_baseline_W} W
+- Current WWR: ${dxfResult.openings?.wwr_pct || 0}%
+
+Respond ONLY as a JSON object with this exact structure, no markdown, no preamble:
+{
+  "target_wwr": "20-25%",
+  "windows": [
+    { "room": "Living Room", "count": 2, "size": "1.2m × 1.0m", "reason": "Cross-ventilation" }
+  ],
+  "doors": [
+    { "type": "Main Entry", "count": 1, "size": "0.9m × 2.1m", "reason": "Standard egress" }
+  ],
+  "ventilators": [
+    { "room": "Kitchen", "count": 1, "size": "0.6m × 0.4m", "reason": "Exhaust heat" }
+  ],
+  "summary": "One sentence summary of the recommendation strategy"
+}`;
+      const res = await axios.post(`${API}/chat`, { message: prompt, history: [] });
+      const text = res.data?.reply || res.data?.response || res.data?.message || "";
+      // Strip markdown code fences and find the JSON object
+      const clean = text.replace(/```json|```/g, "").trim();
+      const jsonMatch = clean.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) throw new Error("No JSON found");
+      const parsed = JSON.parse(jsonMatch[0]);
+      setOpeningSuggestions(parsed);
+    } catch {
+      setOpeningSuggestions({ error: true });
+    }
+    setLoadingOpenings(false);
+  };
   if (!editedParams) return <EmptyState Icon={MapPin} message="Extract a project brief first." action={() => onNav("brief")} actionLabel="Go to Brief →" />;
 
   const tabs = SITE_TABS; // always show all 5 tabs including DXF
@@ -2329,13 +2376,13 @@ function SiteAnalysisPanel({ editedParams, options, siteParams, updateSP, onNav,
               <Label>Building Geometry</Label>
               <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:10, marginTop:10 }}>
                 {[
-                  ["Floor Area", `${dxfResult.geometry?.floor_area_m2} m²`,                               "—"],
-                  ["Footprint",  `${dxfResult.geometry?.width_m}m × ${dxfResult.geometry?.height_m}m`,    "—"],
-                  ["Wall Area",  `${dxfResult.geometry?.gross_wall_area} m²`,                              "—"],
-                  ["Slab",       `${dxfResult.geometry?.slab_thickness_cm}cm RCC`,                        "—"],
-                ].map(([l,v,ic]) => (
+                  [BarChart2,   "Floor Area", `${dxfResult.geometry?.floor_area_m2} m²`],
+                  [Frame,       "Footprint",  `${dxfResult.geometry?.width_m}m × ${dxfResult.geometry?.height_m}m`],
+                  [Square,      "Wall Area",  `${dxfResult.geometry?.gross_wall_area} m²`],
+                  [Layers,      "Slab",       `${dxfResult.geometry?.slab_thickness_cm}cm RCC`],
+                ].map(([Ic,l,v]) => (
                   <div key={l} style={{ background:C.bg, borderRadius:8, padding:"12px 14px", border:`1px solid ${C.border}` }}>
-                    <div style={{ fontSize:20, marginBottom:6 }}>{ic}</div>
+                    <div style={{ marginBottom:8, opacity:0.4 }}><Ic size={18} color={C.primary} /></div>
                     <div style={{ fontSize:9, fontWeight:700, color:C.textDim, textTransform:"uppercase", marginBottom:2 }}>{l}</div>
                     <div style={{ fontSize:14, fontWeight:700 }}>{v}</div>
                   </div>
@@ -2356,29 +2403,55 @@ function SiteAnalysisPanel({ editedParams, options, siteParams, updateSP, onNav,
             )}
             <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 }}>
               <Card>
-                <Label>Openings Analysis</Label>
-                <div style={{ display:"flex", flexDirection:"column", gap:8, marginTop:10, fontSize:13 }}>
-                  {[
-                    ["Doors",       `${dxfResult.openings?.doors?.length||0} units — ${dxfResult.openings?.door_area_m2||0}m²`],
-                    ["Windows",     `${dxfResult.openings?.windows?.length||0} units — ${dxfResult.openings?.window_area_m2||0}m²`],
-                    ["Ventilators", `${dxfResult.openings?.ventilators?.length||0} units — ${dxfResult.openings?.vent_area_m2||0}m²`],
-                  ].map(([l,v]) => (
-                    <div key={l} style={{ display:"flex", justifyContent:"space-between", padding:"6px 0", borderBottom:`1px solid ${C.border}` }}>
-                      <span style={{ color:C.textMid }}>{l}</span><strong>{v}</strong>
-                    </div>
-                  ))}
-                  <div style={{ display:"flex", justifyContent:"space-between", padding:"8px 12px", borderRadius:8, background:C.bg, marginTop:4 }}>
-                    <span style={{ fontWeight:700 }}>Window-Wall Ratio</span>
-                    <span style={{ fontWeight:800, fontSize:15, color:(dxfResult.openings?.wwr_pct||0)<15?C.red:(dxfResult.openings?.wwr_pct||0)<=40?C.primary:C.amber }}>
-                      {dxfResult.openings?.wwr_pct||0}%
-                    </span>
-                  </div>
-                  {dxfResult.thermal?.vent_status && (
-                    <div style={{ fontSize:11, padding:"6px 10px", borderRadius:6, background:`${C.accent}10`, color:C.accent, fontWeight:600 }}>
-                      {dxfResult.thermal.vent_status}
-                    </div>
-                  )}
+                <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:12 }}>
+                  <Label style={{ margin:0 }}>AI Opening Suggestions</Label>
+                  <button onClick={fetchOpeningSuggestions} disabled={loadingOpenings} style={{ background:loadingOpenings?"#ccc":C.primary, color:"#fff", border:"none", borderRadius:6, padding:"5px 12px", fontSize:11, fontWeight:700, cursor:loadingOpenings?"not-allowed":"pointer" }}>
+                    {loadingOpenings ? "Analysing..." : openingSuggestions ? "Refresh ↺" : "Suggest ✦"}
+                  </button>
                 </div>
+                {!openingSuggestions && !loadingOpenings && (
+                  <div style={{ fontSize:12, color:C.textDim, textAlign:"center", padding:"20px 0" }}>
+                    Click <strong>Suggest</strong> to get AI-recommended windows, doors &amp; ventilators based on your floor plan.
+                  </div>
+                )}
+                {loadingOpenings && (
+                  <div style={{ fontSize:12, color:C.textMid, textAlign:"center", padding:"20px 0" }}>⏳ Analysing floor plan geometry...</div>
+                )}
+                {openingSuggestions?.error && (
+                  <div style={{ fontSize:12, color:C.red, padding:"8px 0" }}>Could not parse AI response. Try again.</div>
+                )}
+                {openingSuggestions && !openingSuggestions.error && (
+                  <div style={{ display:"flex", flexDirection:"column", gap:10, fontSize:12 }}>
+                    <div style={{ background:`${C.primary}10`, borderRadius:8, padding:"8px 12px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                      <span style={{ fontWeight:700, color:C.textMid }}>Target WWR</span>
+                      <span style={{ fontWeight:800, fontSize:14, color:C.primary }}>{openingSuggestions.target_wwr}</span>
+                    </div>
+                    {openingSuggestions.summary && (
+                      <div style={{ fontSize:11, color:C.textMid, fontStyle:"italic", padding:"2px 4px" }}>{openingSuggestions.summary}</div>
+                    )}
+                    {[
+                      { label:"Windows", icon: Square, items: openingSuggestions.windows },
+                      { label:"Doors",   icon: LogIn,  items: openingSuggestions.doors },
+                      { label:"Ventilators", icon: Wind, items: openingSuggestions.ventilators },
+                    ].map(({ label, icon: Ic, items }) => items?.length > 0 && (
+                      <div key={label}>
+                        <div style={{ fontSize:10, fontWeight:700, color:C.textDim, textTransform:"uppercase", marginBottom:5, display:"flex", alignItems:"center", gap:4 }}>
+                          <Ic size={11} />{label}
+                        </div>
+                        {items.map((item, i) => (
+                          <div key={i} style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", padding:"5px 0", borderBottom:`1px solid ${C.border}` }}>
+                            <div>
+                              <span style={{ fontWeight:600, color:C.text }}>{item.room || item.type}</span>
+                              <span style={{ color:C.textDim, marginLeft:6 }}>× {item.count}</span>
+                              <div style={{ fontSize:10, color:C.textDim, marginTop:2 }}>{item.reason}</div>
+                            </div>
+                            <span style={{ fontWeight:700, color:C.primary, whiteSpace:"nowrap", marginLeft:8 }}>{item.size}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </Card>
               <Card>
                 <Label>Thermal Performance</Label>
@@ -2396,14 +2469,26 @@ function SiteAnalysisPanel({ editedParams, options, siteParams, updateSP, onNav,
                 </div>
               </Card>
             </div>
-            {dxfResult.ai_recommendations && (
-              <Card style={{ background:`${C.primary}05`, border:`1px solid ${C.primary}20` }}>
-                <Label>🤖 AI Energy Optimisation Recommendations</Label>
-                <div style={{ marginTop:12, fontSize:13, color:C.textMid, lineHeight:1.9, whiteSpace:"pre-wrap" }}>
-                  {dxfResult.ai_recommendations}
-                </div>
-              </Card>
-            )}
+            {dxfResult.ai_recommendations && (() => {
+              const lines = dxfResult.ai_recommendations.trim().split("\n").filter(Boolean);
+              const preview = lines.slice(0, 2).join("\n");
+              return (
+                <Card style={{ background:`${C.primary}05`, border:`1px solid ${C.primary}20` }}>
+                  <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom: dxfAiExpanded ? 12 : 0 }}>
+                    <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+                      <BrainCircuit size={15} color={C.primary} />
+                      <Label style={{ margin:0 }}>AI Energy Optimisation Recommendations</Label>
+                    </div>
+                    <button onClick={() => setDxfAiExpanded(e => !e)} style={{ background:"none", border:`1px solid ${C.primary}30`, borderRadius:6, padding:"3px 10px", fontSize:11, color:C.primary, cursor:"pointer", fontWeight:600 }}>
+                      {dxfAiExpanded ? "Collapse ▲" : `Show all ${lines.length} points ▼`}
+                    </button>
+                  </div>
+                  <div style={{ fontSize:13, color:C.textMid, lineHeight:1.8, whiteSpace:"pre-wrap" }}>
+                    {dxfAiExpanded ? dxfResult.ai_recommendations : preview + (lines.length > 2 ? "\n..." : "")}
+                  </div>
+                </Card>
+              );
+            })()}
             {dxfResult.specs_found?.length > 0 && (
               <Card>
                 <Label>Specifications Found in Drawing</Label>
@@ -2923,6 +3008,7 @@ const RiskTag = ({ level }) => {
 
 function SiteIQPanel({ editedParams, options, siteParams, updateSP, onNav, dxfResult, loadingDxf, onDxfUpload, loadingGeo, onFetchGeo }) {
   const [geoLoc, setGeoLoc] = useState(editedParams?.location || "");
+  const [siteAiExpanded, setSiteAiExpanded] = useState(false);
   if (!editedParams) return <EmptyState Icon={Leaf} message="Extract a project brief first." action={() => onNav("brief")} actionLabel="Go to Brief →" />;
 
   return (
@@ -3046,12 +3132,21 @@ function SiteIQPanel({ editedParams, options, siteParams, updateSP, onNav, dxfRe
             </div>
 
             {/* AI Recommendations */}
-            <div style={{ background: `${C.primary}06`, borderRadius: 8, padding: 14, border: `1px solid ${C.primary}20` }}>
-              <Label>🤖 AI Energy Optimisation Recommendations</Label>
-              <div style={{ marginTop: 10, fontSize: 13, color: C.textMid, lineHeight: 1.8, whiteSpace: "pre-wrap" }}>
-                {dxfResult.ai_recommendations}
-              </div>
-            </div>
+            {dxfResult.ai_recommendations && (() => {
+              const lines = dxfResult.ai_recommendations.trim().split("\n").filter(Boolean);
+              return (
+                <div style={{ background:`${C.primary}06`, borderRadius:8, padding:14, border:`1px solid ${C.primary}20` }}>
+                  <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom: siteAiExpanded ? 10 : 0 }}>
+                    <div style={{ display:"flex", alignItems:"center", gap:8 }}><BrainCircuit size={14} color={C.primary} /><Label style={{ margin:0 }}>AI Energy Optimisation Recommendations</Label></div>
+                    <button onClick={() => setSiteAiExpanded(e => !e)} style={{ background:"none", border:`1px solid ${C.primary}30`, borderRadius:6, padding:"2px 8px", fontSize:11, color:C.primary, cursor:"pointer", fontWeight:600 }}>
+                      {siteAiExpanded ? "▲" : `${lines.length} points ▼`}
+                    </button>
+                  </div>
+                  {siteAiExpanded && <div style={{ marginTop:10, fontSize:13, color:C.textMid, lineHeight:1.8, whiteSpace:"pre-wrap" }}>{dxfResult.ai_recommendations}</div>}
+                  {!siteAiExpanded && <div style={{ fontSize:13, color:C.textMid, lineHeight:1.8 }}>{lines[0]}</div>}
+                </div>
+              );
+            })()}
 
             {dxfResult.specs_found?.length > 0 && (
               <div style={{ marginTop: 12 }}>
