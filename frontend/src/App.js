@@ -43,7 +43,7 @@ const CDISC_MATERIALS = [
 
 // Scores aligned with retrained model — each material has distinct sustainability_score,
 // carbon, and cost values derived from MATERIAL_PROPS in dataset.py
-const HARDCODED_SCORES = {
+const HARDCODED_BASE_SCORES = {
   rammed_earth_found: { sustainability_score: 63, embodied_carbon: 42000,  cost_factor: 0.75, grade: "B", carbon_saving_pct: "~38% vs RCC",  speed_benefit: "Moderate (×1.0)", feasibility_label: "Medium", is_cdisc: true,  full_name: "Rammed Earth Foundation — Compressed natural soil layers" },
   stone_rubble_found: { sustainability_score: 47, embodied_carbon: 68000,  cost_factor: 0.65, grade: "C", carbon_saving_pct: "~25% vs RCC",  speed_benefit: "Slow (×0.85)",    feasibility_label: "Medium", is_cdisc: true,  full_name: "Stone Rubble Foundation — Local stone with lime mortar" },
   bamboo_frame:       { sustainability_score: 78, embodied_carbon: 28000,  cost_factor: 0.60, grade: "A", carbon_saving_pct: "~72% vs Steel", speed_benefit: "Fast (×1.4)",     feasibility_label: "Medium", is_cdisc: true,  full_name: "Bamboo Composite Frame — Engineered bamboo structural system" },
@@ -53,6 +53,69 @@ const HARDCODED_SCORES = {
   bamboo_roof:        { sustainability_score: 74, embodied_carbon: 30000,  cost_factor: 0.55, grade: "B", carbon_saving_pct: "~65% vs RCC",   speed_benefit: "Fast (×1.3)",     feasibility_label: "Medium", is_cdisc: true,  full_name: "Bamboo Reinforced Roof — Bamboo mat + lime plaster roofing" },
   clay_tiles:         { sustainability_score: 61, embodied_carbon: 62000,  cost_factor: 0.70, grade: "B", carbon_saving_pct: "~20% vs RCC",   speed_benefit: "Moderate (×1.1)", feasibility_label: "High",   is_cdisc: true,  full_name: "Clay Tiles — Traditional fired clay roofing tiles" },
 };
+
+// Apply parameter-based score adjustments so hardcoded materials respond to project context
+function applyParamAdjustments(scores, params) {
+  if (!params) return scores;
+  const f  = Number(params.floors)      || 1;
+  const sz = params.seismic_zone        || "zone_ii";
+  const cz = params.climate_zone        || "temperate";
+  const lo = params.location            || "urban";
+  const soil = params.soil_type         || "loamy";
+
+  return Object.fromEntries(Object.entries(scores).map(([key, data]) => {
+    let s = data.sustainability_score;
+
+    if (key === "bamboo_frame") {
+      if (f > 3) s -= (f - 3) * 8;           // loses 8pts per floor above 3
+      if (["zone_iv","zone_v"].includes(sz)) s -= 15;
+      if (cz === "hot_humid" && lo === "urban") s -= 8;
+      if (lo === "rural") s += 5;
+    }
+    if (key === "timber_frame") {
+      if (f > 5) s -= (f - 5) * 6;
+      if (cz === "hot_humid") s -= 10;
+      if (["zone_iv","zone_v"].includes(sz)) s -= 8;
+      if (lo === "rural" && cz === "cold") s += 8;
+    }
+    if (key === "rammed_earth_found") {
+      if (f > 2) s -= (f - 2) * 5;
+      if (sz === "zone_v") s -= 18;
+      if (["zone_iv"].includes(sz)) s -= 8;
+      if (lo === "urban") s -= 6;
+      if (["clay","loamy"].includes(soil)) s += 5;
+    }
+    if (key === "stone_rubble_found") {
+      if (["zone_iv","zone_v"].includes(sz)) s -= 20;
+      if (lo === "urban") s -= 8;
+      if (lo === "rural" && ["rocky"].includes(soil)) s += 10;
+    }
+    if (key === "stabilised_mud") {
+      if (f > 1) s -= (f - 1) * 7;
+      if (["zone_iv","zone_v"].includes(sz)) s -= 15;
+      if (lo === "urban") s -= 10;
+    }
+    if (key === "bamboo_roof") {
+      if (cz === "hot_humid") s += 6;
+      if (["zone_iv","zone_v"].includes(sz)) s -= 10;
+      if (lo === "urban") s -= 4;
+    }
+    if (key === "clay_tiles") {
+      if (cz === "hot_dry" || cz === "temperate") s += 8;
+      if (cz === "cold") s -= 5;
+      if (lo === "rural") s += 4;
+    }
+
+    s = Math.max(5, Math.min(98, Math.round(s)));
+    const grade = s >= 80 ? "A+" : s >= 70 ? "A" : s >= 60 ? "B" : s >= 45 ? "C" : s >= 30 ? "D" : "F";
+    return [key, { ...data, sustainability_score: s, grade }];
+  }));
+}
+
+// HARDCODED_SCORES is now a function that returns adjusted scores
+const getHardcodedScores = (params) => applyParamAdjustments(HARDCODED_BASE_SCORES, params);
+// Keep static version for places that don't have params context
+const HARDCODED_SCORES = HARDCODED_BASE_SCORES;
 
 const TRACKER_POOLS = {
   foundation: ["pen_foundation", "rammed_earth_found", "stone_rubble_found", "conventional_rcc"],
@@ -65,18 +128,15 @@ const COMPONENT_LABELS = { foundation: "Foundation", framing: "Framing", walls: 
 const COMPONENT_ICONS  = { foundation: "🏗", framing: "🔩", walls: "🧱", roofing: "🏠" };
 
 const NAV = [
-  { id: "brief",      label: "Project Brief",    icon: "📋", step: 1 },
-  { id: "params",     label: "Parameters",       icon: "⚙️",  step: 2 },
-  { id: "analysis",   label: "Analysis",         icon: "📊", step: 3 },
-  { id: "components", label: "Components",       icon: "🧩", step: 4 },
-  { id: "reasoning",  label: "AI Reasoning",     icon: "🧠", step: 5 },
-  { id: "context",    label: "Local Context",    icon: "🌍", step: 6 },
-  { id: "tracker",    label: "Impact Tracker",   icon: "🔄", step: 7 },
-  { id: "compliance", label: "Compliance",       icon: "📐", step: 8 },
-  { id: "siteiq",     label: "Site Intelligence", icon: "🌱", step: 9 },
-  { id: "suppliers",  label: "Supplier Finder",  icon: "🏪", step: 10 },
-  { id: "chatbot",    label: "AI Assistant",     icon: "💬", step: 11 },
-  { id: "export",     label: "Export",           icon: "📤", step: 12 },
+  { id: "brief",        label: "Project Brief",      icon: "📋", step: 1 },
+  { id: "params",       label: "Parameters",         icon: "⚙️",  step: 2 },
+  { id: "analysis",     label: "Material Analysis",  icon: "📊", step: 3 },
+  { id: "components",   label: "Components",         icon: "🧩", step: 4 },
+  { id: "siteanalysis", label: "Site & Compliance",  icon: "🌱", step: 5 },
+  { id: "tracker",      label: "Impact Tracker",     icon: "🔄", step: 6 },
+  { id: "suppliers",    label: "Supplier Finder",    icon: "🏪", step: 7 },
+  { id: "chatbot",      label: "AI Assistant",       icon: "💬", step: 8 },
+  { id: "export",       label: "Export",             icon: "📤", step: 9 },
 ];
 
 const RETROFIT_NAV = [
@@ -345,6 +405,9 @@ export default function App() {
   const [supplierResult,   setSupplierResult]   = useState(null);
   const [loadingSuppliers, setLoadingSuppliers] = useState(false);
   const [supplierLocation, setSupplierLocation] = useState("");
+  const [dxfResult,        setDxfResult]        = useState(null);
+  const [loadingDxf,       setLoadingDxf]       = useState(false);
+  const [loadingGeo,       setLoadingGeo]       = useState(false);
   // ── Retrofit state ────────────────────────────────────────────────────────
   const [retroBrief,       setRetroBrief]        = useState("");
   const [retroBuilding,    setRetroBuilding]      = useState({
@@ -559,6 +622,92 @@ export default function App() {
     } catch { setError("Compliance check failed. Ensure backend is running."); }
     setLoadingCompliance(false);
   };
+
+  // Auto-fetch soil + climate from location string
+  const handleFetchGeoData = useCallback(async (locationStr) => {
+    const loc = locationStr || editedParams?.location || "";
+    if (!loc) return;
+    setLoadingGeo(true);
+    try {
+      // Geocode via Nominatim (free, no API key, called from frontend)
+      const geoRes = await axios.get(`https://nominatim.openstreetmap.org/search`, {
+        params: { q: loc + ", India", format: "json", limit: 1 },
+        headers: { "User-Agent": "GreenBuildAI/1.0" }
+      });
+      if (!geoRes.data?.length) { setLoadingGeo(false); return; }
+      const { lat, lon } = geoRes.data[0];
+      const latF = parseFloat(lat), lonF = parseFloat(lon);
+
+      // ── Soil: call SoilGrids directly from frontend ──
+      try {
+        const soilUrl = `https://rest.soilgrids.org/soilgrids/v2.0/properties/query?lat=${latF}&lon=${lonF}&property=clay&property=sand&property=bdod&depth=0-30cm&value=mean`;
+        const soilRes = await axios.get(soilUrl);
+        const layers = soilRes.data?.properties?.layers || [];
+        let clay = null, sand = null;
+        layers.forEach(l => {
+          const val = l?.depths?.[0]?.values?.mean;
+          if (val == null) return;
+          if (l.name === "clay") clay = Math.round(val / 10);
+          if (l.name === "sand") sand = Math.round(val / 10);
+        });
+        const bc = clay == null ? null : clay > 50 ? 75 : clay > 35 ? 120 : clay > 20 ? 200 : sand > 60 ? 150 : 250;
+        const soilType = clay == null ? null : clay > 40 ? "clay" : sand > 60 ? "sandy" : "loamy";
+        setSiteParams(sp => ({
+          ...sp,
+          clay_pct:         clay != null ? String(clay) : sp.clay_pct,
+          sand_pct:         sand != null ? String(sand) : sp.sand_pct,
+          bearing_capacity: bc   != null ? String(bc)   : sp.bearing_capacity,
+        }));
+        if (soilType) updateParam("soil_type", soilType);
+      } catch {}
+
+      // ── Climate: call NASA POWER directly from frontend ──
+      try {
+        const nasaUrl = `https://power.larc.nasa.gov/api/temporal/climatology/point?parameters=T2M,PRECTOTCORR&community=RE&longitude=${lonF}&latitude=${latF}&format=JSON`;
+        const climRes = await axios.get(nasaUrl, { headers: { "User-Agent": "GreenBuildAI/1.0" } });
+        const params = climRes.data?.properties?.parameter || {};
+        const monthlyTemp = Object.entries(params.T2M || {}).filter(([k]) => k !== "ANN").map(([,v]) => v).filter(v => v !== -999);
+        const monthlyRain = Object.entries(params.PRECTOTCORR || {}).filter(([k]) => k !== "ANN").map(([,v]) => v).filter(v => v !== -999);
+        const avgTemp = monthlyTemp.length ? +(monthlyTemp.reduce((a,b)=>a+b,0)/monthlyTemp.length).toFixed(1) : null;
+        const rainfall = monthlyRain.length ? Math.round(monthlyRain.reduce((a,b)=>a+b,0) * 30) : null;
+        const cz = avgTemp && rainfall
+          ? avgTemp > 24 && rainfall > 1500 ? "hot_humid"
+          : avgTemp > 24 && rainfall < 800  ? "hot_dry"
+          : avgTemp < 15 ? "cold"
+          : avgTemp > 20 ? "composite" : "temperate"
+          : null;
+        setSiteParams(sp => ({
+          ...sp,
+          annual_rainfall: rainfall != null ? String(rainfall) : sp.annual_rainfall,
+          avg_temp:        avgTemp  != null ? String(avgTemp)  : sp.avg_temp,
+        }));
+        if (cz) updateParam("climate_zone", cz);
+      } catch {}
+
+    } catch {}
+    setLoadingGeo(false);
+  }, [editedParams, updateParam]);
+
+  // DXF upload and analysis
+  const handleDxfUpload = useCallback(async (file) => {
+    if (!file) return;
+    setLoadingDxf(true);
+    try {
+      const text = await file.text();
+      const res = await axios.post(`${API}/analyse-dxf`, {
+        dxf_content: text,
+        climate_zone:    editedParams?.climate_zone    || "hot_humid",
+        avg_temp:        parseFloat(editedParams?.avg_temp || siteParams.avg_temp) || 30,
+        annual_rainfall: parseFloat(editedParams?.annual_rainfall || siteParams.annual_rainfall) || 2500,
+      });
+      setDxfResult(res.data);
+      // Auto-fill floor area from DXF
+      if (res.data.geometry?.floor_area_m2) {
+        updateParam("area", Math.round(res.data.geometry.floor_area_m2));
+      }
+    } catch {}
+    setLoadingDxf(false);
+  }, [editedParams, siteParams, updateParam]);
 
   const handleSuppliers = useCallback(async (locationOverride) => {
     const loc = locationOverride || supplierLocation || editedParams?.location || "Kerala";
@@ -970,19 +1119,18 @@ export default function App() {
       }
     }
     switch (activeNav) {
-      case "brief":      return <BriefPanel brief={brief} setBrief={setBrief} loading={loading} error={error} onExtract={handleExtract} />;
-      case "params":     return <ParamsPanel editedParams={editedParams} constraints={constraints} loading={loading} updateParam={updateParam} updateConstraint={updateConstraint} onNegotiate={handleNegotiate} onNav={setActiveNav} siteParams={siteParams} updateSP={updateSP} complianceInputs={complianceInputs} updateCI={updateCI} />;
-      case "analysis":   return <AnalysisPanel options={options} bestOption={bestOption} onNav={setActiveNav} editedParams={editedParams} />;
-      case "components": return <ComponentsPanel options={options} components={components} loadingComp={loadingComp} expandedComp={expandedComp} setExpandedComp={setExpandedComp} onComponents={handleComponents} onNav={setActiveNav} supplierResult={supplierResult} loadingSuppliers={loadingSuppliers} onSuppliers={handleSuppliers} />;
-      case "suppliers":  return <SupplierPanel components={components} supplierResult={supplierResult} loadingSuppliers={loadingSuppliers} onSuppliers={handleSuppliers} supplierLocation={supplierLocation} setSupplierLocation={setSupplierLocation} onNav={setActiveNav} editedParams={editedParams} />;
-      case "reasoning":  return <ReasoningPanel reasoning={reasoning} loading={loading} />;
-      case "context":    return <ContextPanel localContext={localContext} onNav={setActiveNav} editedParams={editedParams} siteParams={siteParams} onRefresh={handleRefreshContext} />;
-      case "tracker":    return <TrackerPanel editedParams={editedParams} options={options} trackerSubs={trackerSubs} setTrackerSubs={setTrackerSubs} trackerResult={trackerResult} baselineResult={baselineResult} loadingTracker={loadingTracker} onTracker={handleTracker} onNav={setActiveNav} />;
-      case "compliance": return <CompliancePanel complianceInputs={complianceInputs} updateCI={updateCI} complianceResult={complianceResult} loadingCompliance={loadingCompliance} onCompliance={handleCompliance} />;
-      case "siteiq":     return <SiteIQPanel editedParams={editedParams} options={options} siteParams={siteParams} updateSP={updateSP} onNav={setActiveNav} />;
-      case "chatbot":    return <ChatbotPanel chatMessages={chatMessages} chatInput={chatInput} setChatInput={setChatInput} loadingChat={loadingChat} onChat={handleChat} onChatKey={handleChatKey} editedParams={editedParams} chatEndRef={chatEndRef} />;
-      case "export":     return <ExportPanel options={options} onTechnical={exportTechnical} onExecutive={exportExecutive} />;
-      default:           return <BriefPanel brief={brief} setBrief={setBrief} loading={loading} error={error} onExtract={handleExtract} />;
+      case "brief":        return <BriefPanel brief={brief} setBrief={setBrief} loading={loading} error={error} onExtract={handleExtract} />;
+      case "params":       return <ParamsPanel editedParams={editedParams} constraints={constraints} loading={loading} updateParam={updateParam} updateConstraint={updateConstraint} onNegotiate={handleNegotiate} onNav={setActiveNav} siteParams={siteParams} updateSP={updateSP} complianceInputs={complianceInputs} updateCI={updateCI} dxfResult={dxfResult} loadingDxf={loadingDxf} onDxfUpload={handleDxfUpload} loadingGeo={loadingGeo} onFetchGeo={handleFetchGeoData} />;
+      case "analysis":     return <AnalysisPanel options={options} bestOption={bestOption} onNav={setActiveNav} editedParams={editedParams} />;
+      case "components":   return <ComponentsPanel options={options} components={components} loadingComp={loadingComp} expandedComp={expandedComp} setExpandedComp={setExpandedComp} onComponents={handleComponents} onNav={setActiveNav} supplierResult={supplierResult} loadingSuppliers={loadingSuppliers} onSuppliers={handleSuppliers} />;
+      case "siteanalysis": return <SiteAnalysisPanel editedParams={editedParams} options={options} siteParams={siteParams} updateSP={updateSP} onNav={setActiveNav} complianceInputs={complianceInputs} updateCI={updateCI} complianceResult={complianceResult} loadingCompliance={loadingCompliance} onCompliance={handleCompliance} dxfResult={dxfResult} />;
+      case "tracker":      return <TrackerPanel editedParams={editedParams} options={options} trackerSubs={trackerSubs} setTrackerSubs={setTrackerSubs} trackerResult={trackerResult} baselineResult={baselineResult} loadingTracker={loadingTracker} onTracker={handleTracker} onNav={setActiveNav} />;
+      case "suppliers":    return <SupplierPanel components={components} supplierResult={supplierResult} loadingSuppliers={loadingSuppliers} onSuppliers={handleSuppliers} supplierLocation={supplierLocation} setSupplierLocation={setSupplierLocation} onNav={setActiveNav} editedParams={editedParams} />;
+      case "chatbot":      return <ChatbotPanel chatMessages={chatMessages} chatInput={chatInput} setChatInput={setChatInput} loadingChat={loadingChat} onChat={handleChat} onChatKey={handleChatKey} editedParams={editedParams} chatEndRef={chatEndRef} />;
+      case "export":       return <ExportPanel options={options} onTechnical={exportTechnical} onExecutive={exportExecutive} />;
+      case "reasoning": case "context": case "siteiq": case "compliance":
+        return <SiteAnalysisPanel editedParams={editedParams} options={options} siteParams={siteParams} updateSP={updateSP} onNav={setActiveNav} complianceInputs={complianceInputs} updateCI={updateCI} complianceResult={complianceResult} loadingCompliance={loadingCompliance} onCompliance={handleCompliance} dxfResult={dxfResult} />;
+      default:             return <BriefPanel brief={brief} setBrief={setBrief} loading={loading} error={error} onExtract={handleExtract} />;
     }
   };
 
@@ -1120,8 +1268,9 @@ const PARAM_TABS = [
   { id: "compliance", label: "Compliance",   icon: "📐" },
 ];
 
-function ParamsPanel({ editedParams, constraints, loading, updateParam, updateConstraint, onNegotiate, onNav, siteParams, updateSP, complianceInputs, updateCI }) {
+function ParamsPanel({ editedParams, constraints, loading, updateParam, updateConstraint, onNegotiate, onNav, siteParams, updateSP, complianceInputs, updateCI, dxfResult, loadingDxf, onDxfUpload, loadingGeo, onFetchGeo }) {
   const [activeTab, setActiveTab] = useState("basic");
+  const [geoLoc, setGeoLoc] = useState("");
   if (!editedParams) return <EmptyState icon="📋" message="Extract a project brief first." action={() => onNav("brief")} actionLabel="Go to Brief →" />;
 
   // Completion dots — which tabs have all key fields filled
@@ -1185,6 +1334,65 @@ function ParamsPanel({ editedParams, constraints, loading, updateParam, updateCo
               </div>
             )}
           </Card>
+
+          {/* ── Auto-fetch soil + climate from location ── */}
+          <Card style={{ border: `1px solid ${C.primary}30`, background: `${C.primary}03` }}>
+            <div style={{ fontWeight: 700, marginBottom: 4, fontSize: 12, color: C.textMid, textTransform: "uppercase", letterSpacing: 0.8 }}>🌍 Auto-fetch Site Data</div>
+            <div style={{ fontSize: 12, color: C.textDim, marginBottom: 12 }}>Enter a city or district — soil type, bearing capacity, rainfall, temperature, and climate zone will be fetched and auto-filled in the Soil and Climate tabs.</div>
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-end" }}>
+              <div style={{ flex: 1 }}>
+                <label style={{ fontSize: 11, fontWeight: 600, color: C.textMid, textTransform: "uppercase", letterSpacing: 0.5, display: "block", marginBottom: 5 }}>City / District</label>
+                <input value={geoLoc || editedParams.project_location || ""} onChange={e => setGeoLoc(e.target.value)}
+                  placeholder="e.g. Kochi, Thrissur, Chennai..."
+                  style={{ width: "100%", padding: "8px 12px", borderRadius: 8, border: `1px solid ${C.border}`, fontSize: 13, color: C.text, background: C.white, outline: "none", boxSizing: "border-box" }} />
+              </div>
+              <Btn onClick={() => onFetchGeo(geoLoc || editedParams.project_location)} disabled={loadingGeo || !(geoLoc || editedParams.project_location)}>
+                {loadingGeo ? "⏳ Fetching..." : "🔍 Fetch →"}
+              </Btn>
+            </div>
+            {(siteParams.annual_rainfall || siteParams.clay_pct) && (
+              <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {[
+                  siteParams.annual_rainfall && `🌧 ${siteParams.annual_rainfall}mm/yr`,
+                  siteParams.avg_temp && `🌡 ${siteParams.avg_temp}°C`,
+                  editedParams.climate_zone && `🌤 ${editedParams.climate_zone.replace("_"," ")}`,
+                  siteParams.clay_pct && `🪨 Clay ${siteParams.clay_pct}%`,
+                  siteParams.bearing_capacity && `⚖ BC ${siteParams.bearing_capacity} kN/m²`,
+                ].filter(Boolean).map(t => (
+                  <span key={t} style={{ fontSize: 11, fontWeight: 600, color: C.primary, background: `${C.primary}12`, padding: "3px 10px", borderRadius: 20 }}>{t}</span>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          {/* ── DXF Upload ── */}
+          <Card style={{ border: `1px solid ${C.accent}30`, background: `${C.accent}03` }}>
+            <div style={{ fontWeight: 700, marginBottom: 4, fontSize: 12, color: C.textMid, textTransform: "uppercase", letterSpacing: 0.8 }}>📐 DXF Building Plan</div>
+            <div style={{ fontSize: 12, color: C.textDim, marginBottom: 12 }}>Upload your AutoCAD DXF file — floor area will be auto-filled and building geometry extracted for energy analysis in Site & Compliance.</div>
+            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "9px 18px", borderRadius: 8, background: loadingDxf ? C.border : C.accent, color: C.white, fontSize: 12, fontWeight: 700, cursor: loadingDxf ? "default" : "pointer", transition: "all 0.15s" }}>
+                {loadingDxf ? "⏳ Analysing..." : "📂 Upload DXF"}
+                <input type="file" accept=".dxf" style={{ display: "none" }}
+                  onChange={e => e.target.files?.[0] && onDxfUpload(e.target.files[0])} disabled={loadingDxf} />
+              </label>
+              {dxfResult && !dxfResult.error && (
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {[
+                    `📐 ${dxfResult.geometry.floor_area_m2}m² floor area`,
+                    `🚪 ${dxfResult.openings.doors.length} doors`,
+                    `🪟 ${dxfResult.openings.windows.length} windows`,
+                    `WWR ${dxfResult.openings.wwr_pct}%`,
+                  ].map(t => (
+                    <span key={t} style={{ fontSize: 11, fontWeight: 600, color: C.accent, background: `${C.accent}12`, padding: "3px 10px", borderRadius: 20 }}>{t}</span>
+                  ))}
+                  <span style={{ fontSize: 11, color: C.primary, fontWeight: 600 }}>✓ Full analysis in Site & Compliance →</span>
+                </div>
+              )}
+              {dxfResult?.error && <span style={{ fontSize: 12, color: C.red }}>⚠ {dxfResult.error}</span>}
+              {!dxfResult && !loadingDxf && <span style={{ fontSize: 12, color: C.textDim }}>Accepts .dxf (AutoCAD export)</span>}
+            </div>
+          </Card>
+
           <Card>
             <div style={{ fontWeight: 700, marginBottom: 16, fontSize: 12, color: C.textMid, textTransform: "uppercase", letterSpacing: 0.8 }}>Analysis Constraints</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 14 }}>
@@ -1338,7 +1546,8 @@ function AnalysisPanel({ options, bestOption, onNav, editedParams }) {
 
   // Merge ML options with hardcoded materials — hardcoded only appear if not already returned by backend
   const backendKeys = new Set(options.map(o => o.material));
-  const hardcodedExtras = Object.entries(HARDCODED_SCORES)
+  const adjustedHardcoded = getHardcodedScores(editedParams);
+  const hardcodedExtras = Object.entries(adjustedHardcoded)
     .filter(([key]) => !backendKeys.has(key))
     .map(([key, data]) => {
       const matInfo = CDISC_MATERIALS.find(m => m.key === key);
@@ -1897,12 +2106,179 @@ function SupplierPanel({ components, supplierResult, loadingSuppliers, onSupplie
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// SITE & COMPLIANCE ANALYSIS PANEL
+// Tabs: Soil | Climate | Workforce | Compliance | DXF Results
+// ─────────────────────────────────────────────────────────────────────────────
+const SITE_TABS = [
+  { id: "soil",       label: "Soil Analysis",  icon: "🪨" },
+  { id: "climate",    label: "Climate",        icon: "🌦" },
+  { id: "workforce",  label: "Workforce",      icon: "👷" },
+  { id: "compliance", label: "Compliance",     icon: "📐" },
+  { id: "dxf",        label: "DXF Analysis",   icon: "📐" },
+];
+
+function SiteAnalysisPanel({ editedParams, options, siteParams, updateSP, onNav, complianceInputs, updateCI, complianceResult, loadingCompliance, onCompliance, dxfResult }) {
+  const [activeTab, setActiveTab] = useState("soil");
+  if (!editedParams) return <EmptyState icon="🌱" message="Extract a project brief first." action={() => onNav("brief")} actionLabel="Go to Brief →" />;
+
+  const tabs = SITE_TABS; // always show all 5 tabs including DXF
+
+  return (
+    <div>
+      <SectionTitle sub="Soil engineering, climate analysis, workforce optimisation, compliance check, and DXF building analysis — all in one place.">Site & Compliance Analysis</SectionTitle>
+
+      {/* Tab bar */}
+      <div style={{ display: "flex", gap: 4, marginBottom: 20, background: C.bg, padding: 4, borderRadius: 10, border: `1px solid ${C.border}` }}>
+        {tabs.map(tab => (
+          <button key={tab.id} onClick={() => setActiveTab(tab.id)} style={{
+            flex: 1, padding: "9px 8px", borderRadius: 7, border: "none", cursor: "pointer",
+            background: activeTab === tab.id ? C.white : "transparent",
+            color: activeTab === tab.id ? C.text : C.textMid,
+            fontWeight: activeTab === tab.id ? 700 : 400,
+            fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
+            boxShadow: activeTab === tab.id ? "0 1px 4px rgba(0,0,0,0.10)" : "none",
+          }}>
+            <span>{tab.icon}</span><span>{tab.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Soil + Climate + Workforce reuse SiteIQContent */}
+      {(activeTab === "soil" || activeTab === "climate" || activeTab === "workforce") && (
+        <SiteIQContent editedParams={editedParams} options={options} siteParams={siteParams} updateSP={updateSP} onNav={onNav} activeSection={activeTab} />
+      )}
+
+      {/* Compliance tab */}
+      {activeTab === "compliance" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <CompliancePanel complianceInputs={complianceInputs} updateCI={updateCI} complianceResult={complianceResult} loadingCompliance={loadingCompliance} onCompliance={onCompliance} />
+        </div>
+      )}
+
+      {/* DXF Results tab */}
+      {activeTab === "dxf" && (
+        !dxfResult ? (
+          <Card style={{ textAlign:"center", padding:48, border:`1.5px dashed ${C.accent}40`, background:`${C.accent}03` }}>
+            <div style={{ fontSize:40, marginBottom:12 }}>📐</div>
+            <div style={{ fontWeight:700, fontSize:16, marginBottom:8 }}>No DXF File Uploaded Yet</div>
+            <div style={{ fontSize:13, color:C.textMid, marginBottom:20, lineHeight:1.7 }}>
+              Upload your AutoCAD DXF file in <strong>Parameters → Basic tab</strong> to see floor area extraction,
+              room detection, opening analysis, WWR, and AI energy recommendations here.
+            </div>
+            <div style={{ fontSize:11, color:C.textDim }}>Accepts standard AutoCAD .dxf exports</div>
+          </Card>
+        ) : dxfResult.error ? (
+          <Card style={{ textAlign:"center", padding:32, border:`1px solid ${C.red}30`, background:`${C.red}05` }}>
+            <div style={{ fontSize:28, marginBottom:8 }}>⚠️</div>
+            <div style={{ fontWeight:700, marginBottom:6, color:C.red }}>DXF Parse Error</div>
+            <div style={{ fontSize:13, color:C.textMid }}>{dxfResult.error}</div>
+          </Card>
+        ) : (
+          <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
+            <Card>
+              <Label>Building Geometry</Label>
+              <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:10, marginTop:10 }}>
+                {[
+                  ["Floor Area", `${dxfResult.geometry?.floor_area_m2} m²`,                               "📐"],
+                  ["Footprint",  `${dxfResult.geometry?.width_m}m × ${dxfResult.geometry?.height_m}m`,    "📏"],
+                  ["Wall Area",  `${dxfResult.geometry?.gross_wall_area} m²`,                              "🧱"],
+                  ["Slab",       `${dxfResult.geometry?.slab_thickness_cm}cm RCC`,                        "🏗"],
+                ].map(([l,v,ic]) => (
+                  <div key={l} style={{ background:C.bg, borderRadius:8, padding:"12px 14px", border:`1px solid ${C.border}` }}>
+                    <div style={{ fontSize:20, marginBottom:6 }}>{ic}</div>
+                    <div style={{ fontSize:9, fontWeight:700, color:C.textDim, textTransform:"uppercase", marginBottom:2 }}>{l}</div>
+                    <div style={{ fontSize:14, fontWeight:700 }}>{v}</div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+            {dxfResult.rooms?.length > 0 && (
+              <Card>
+                <Label>Rooms Detected ({dxfResult.rooms.length})</Label>
+                <div style={{ display:"flex", gap:8, flexWrap:"wrap", marginTop:8 }}>
+                  {dxfResult.rooms.map((r,i) => (
+                    <div key={i} style={{ padding:"8px 14px", borderRadius:20, background:`${C.primary}10`, border:`1px solid ${C.primary}30`, fontSize:12, fontWeight:600, color:C.primary }}>
+                      {r.name}{r.area_m2 ? ` — ${r.area_m2}m²` : ""}
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 }}>
+              <Card>
+                <Label>Openings Analysis</Label>
+                <div style={{ display:"flex", flexDirection:"column", gap:8, marginTop:10, fontSize:13 }}>
+                  {[
+                    ["🚪 Doors",       `${dxfResult.openings?.doors?.length||0} units — ${dxfResult.openings?.door_area_m2||0}m²`],
+                    ["🪟 Windows",     `${dxfResult.openings?.windows?.length||0} units — ${dxfResult.openings?.window_area_m2||0}m²`],
+                    ["🌬 Ventilators", `${dxfResult.openings?.ventilators?.length||0} units — ${dxfResult.openings?.vent_area_m2||0}m²`],
+                  ].map(([l,v]) => (
+                    <div key={l} style={{ display:"flex", justifyContent:"space-between", padding:"6px 0", borderBottom:`1px solid ${C.border}` }}>
+                      <span style={{ color:C.textMid }}>{l}</span><strong>{v}</strong>
+                    </div>
+                  ))}
+                  <div style={{ display:"flex", justifyContent:"space-between", padding:"8px 12px", borderRadius:8, background:C.bg, marginTop:4 }}>
+                    <span style={{ fontWeight:700 }}>Window-Wall Ratio</span>
+                    <span style={{ fontWeight:800, fontSize:15, color:(dxfResult.openings?.wwr_pct||0)<15?C.red:(dxfResult.openings?.wwr_pct||0)<=40?C.primary:C.amber }}>
+                      {dxfResult.openings?.wwr_pct||0}%
+                    </span>
+                  </div>
+                  {dxfResult.thermal?.vent_status && (
+                    <div style={{ fontSize:11, padding:"6px 10px", borderRadius:6, background:`${C.accent}10`, color:C.accent, fontWeight:600 }}>
+                      {dxfResult.thermal.vent_status}
+                    </div>
+                  )}
+                </div>
+              </Card>
+              <Card>
+                <Label>Thermal Performance</Label>
+                <div style={{ display:"flex", flexDirection:"column", gap:8, marginTop:10, fontSize:13 }}>
+                  {[
+                    ["Baseline Cooling Load", `${dxfResult.thermal?.cooling_load_baseline_W?.toLocaleString()||"—"} W`, C.red],
+                    ["With Insulation",       `${dxfResult.thermal?.cooling_load_insulated_W?.toLocaleString()||"—"} W`, C.primary],
+                    ["Reduction Potential",   `${dxfResult.thermal?.cooling_reduction_pct||"—"}%`, C.primary],
+                    ["Thermal Mass",          `${((dxfResult.thermal?.thermal_mass_kJ||0)/1000).toFixed(0)} MJ`, C.text],
+                  ].map(([l,v,c]) => (
+                    <div key={l} style={{ display:"flex", justifyContent:"space-between", padding:"6px 0", borderBottom:`1px solid ${C.border}` }}>
+                      <span style={{ color:C.textMid }}>{l}</span><strong style={{ color:c }}>{v}</strong>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            </div>
+            {dxfResult.ai_recommendations && (
+              <Card style={{ background:`${C.primary}05`, border:`1px solid ${C.primary}20` }}>
+                <Label>🤖 AI Energy Optimisation Recommendations</Label>
+                <div style={{ marginTop:12, fontSize:13, color:C.textMid, lineHeight:1.9, whiteSpace:"pre-wrap" }}>
+                  {dxfResult.ai_recommendations}
+                </div>
+              </Card>
+            )}
+            {dxfResult.specs_found?.length > 0 && (
+              <Card>
+                <Label>Specifications Found in Drawing</Label>
+                <div style={{ display:"flex", gap:8, flexWrap:"wrap", marginTop:8 }}>
+                  {dxfResult.specs_found.map((s,i) => (
+                    <span key={i} style={{ fontSize:11, padding:"4px 10px", borderRadius:20, background:C.bg, border:`1px solid ${C.border}`, color:C.textMid }}>{s.substring(0,60)}</span>
+                  ))}
+                </div>
+              </Card>
+            )}
+          </div>
+        )
+      )}
+    </div>
+  );
+}
+
 function TrackerPanel({ editedParams, options, trackerSubs, setTrackerSubs, trackerResult, baselineResult, loadingTracker, onTracker, onNav }) {
+  const dynamicHardcoded = getHardcodedScores(editedParams);
   // Get score for any material key — from options (ML) or hardcoded
   const getMatData = (key) => {
     const fromOptions = options?.find(o => o.material === key);
     if (fromOptions) return fromOptions;
-    if (HARDCODED_SCORES[key]) return { ...HARDCODED_SCORES[key], material: key };
+    if (dynamicHardcoded[key]) return { ...dynamicHardcoded[key], material: key };
     return null;
   };
 
@@ -2398,8 +2774,163 @@ const RiskTag = ({ level }) => {
   return <span style={{ fontSize:9, fontWeight:800, color:col, background:`${col}15`, padding:"2px 7px", borderRadius:10, marginRight:6 }}>{lbl}</span>;
 };
 
-function SiteIQPanel({ editedParams, options, siteParams, updateSP, onNav }) {
+function SiteIQPanel({ editedParams, options, siteParams, updateSP, onNav, dxfResult, loadingDxf, onDxfUpload, loadingGeo, onFetchGeo }) {
+  const [geoLoc, setGeoLoc] = useState(editedParams?.location || "");
   if (!editedParams) return <EmptyState icon="🌱" message="Extract a project brief first." action={() => onNav("brief")} actionLabel="Go to Brief →" />;
+
+  return (
+    <div>
+      <SectionTitle sub="Auto-fetch soil and climate data by location, analyse DXF drawings for energy optimisation, and get site-specific material recommendations.">Site Intelligence</SectionTitle>
+
+      {/* ── AUTO-FETCH SOIL + CLIMATE ─────────────────────────────────────── */}
+      <Card style={{ marginBottom: 20, border: `1px solid ${C.primary}30`, background: `${C.primary}04` }}>
+        <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>🌍 Auto-fetch Soil & Climate Data</div>
+        <div style={{ fontSize: 12, color: C.textDim, marginBottom: 12 }}>Enter your project location — soil type, bearing capacity, rainfall, and temperature will be fetched automatically and pre-filled below.</div>
+        <div style={{ display: "flex", gap: 10, alignItems: "flex-end" }}>
+          <div style={{ flex: 1 }}>
+            <InputField label="Project Location (city / district)" value={geoLoc} onChange={setGeoLoc} />
+          </div>
+          <Btn onClick={() => onFetchGeo(geoLoc)} disabled={loadingGeo || !geoLoc.trim()}>
+            {loadingGeo ? "⏳ Fetching..." : "🔍 Fetch Data →"}
+          </Btn>
+        </div>
+        {siteParams.annual_rainfall && (
+          <div style={{ marginTop: 10, display: "flex", gap: 16, flexWrap: "wrap" }}>
+            {[
+              siteParams.annual_rainfall && `🌧 ${siteParams.annual_rainfall}mm/yr rainfall`,
+              siteParams.avg_temp && `🌡 ${siteParams.avg_temp}°C avg temp`,
+              editedParams.climate_zone && `🌤 ${editedParams.climate_zone?.replace("_"," ")}`,
+              siteParams.clay_pct && `🪨 Clay ${siteParams.clay_pct}%`,
+              siteParams.bearing_capacity && `⚖ BC ${siteParams.bearing_capacity} kN/m²`,
+              editedParams.soil_type && `🌱 ${editedParams.soil_type} soil`,
+            ].filter(Boolean).map(t => (
+              <span key={t} style={{ fontSize: 11, fontWeight: 600, color: C.primary, background: `${C.primary}10`, padding: "3px 10px", borderRadius: 20 }}>{t}</span>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      {/* ── DXF UPLOAD ───────────────────────────────────────────────────────── */}
+      <Card style={{ marginBottom: 20, border: `1px solid ${C.accent}30`, background: `${C.accent}04` }}>
+        <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>📐 DXF Building Plan Analysis</div>
+        <div style={{ fontSize: 12, color: C.textDim, marginBottom: 12 }}>Upload your building plan as a DXF file. The system will extract room dimensions, openings, wall area, and run thermal/energy optimisation analysis.</div>
+        <label style={{ display: "inline-block", padding: "8px 18px", borderRadius: 8, background: loadingDxf ? C.border : C.accent, color: C.white, fontSize: 12, fontWeight: 700, cursor: loadingDxf ? "default" : "pointer" }}>
+          {loadingDxf ? "⏳ Analysing DXF..." : "📂 Upload DXF File"}
+          <input type="file" accept=".dxf" style={{ display: "none" }}
+            onChange={e => e.target.files?.[0] && onDxfUpload(e.target.files[0])} disabled={loadingDxf} />
+        </label>
+        <span style={{ fontSize: 11, color: C.textDim, marginLeft: 12 }}>Accepts .dxf format (AutoCAD export)</span>
+
+        {dxfResult && !dxfResult.error && (
+          <div style={{ marginTop: 16 }}>
+            {/* Geometry summary */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 10, marginBottom: 14 }}>
+              {[
+                ["Floor Area", `${dxfResult.geometry.floor_area_m2} m²`, "📐"],
+                ["Footprint", `${dxfResult.geometry.width_m}m × ${dxfResult.geometry.height_m}m`, "📏"],
+                ["Wall Area", `${dxfResult.geometry.gross_wall_area} m²`, "🧱"],
+                ["Slab Thickness", `${dxfResult.geometry.slab_thickness_cm}cm`, "🏗"],
+              ].map(([l,v,ic]) => (
+                <div key={l} style={{ background: C.white, borderRadius: 8, padding: "10px 12px", border: `1px solid ${C.border}` }}>
+                  <div style={{ fontSize: 18, marginBottom: 4 }}>{ic}</div>
+                  <div style={{ fontSize: 9, fontWeight: 700, color: C.textDim, textTransform: "uppercase" }}>{l}</div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>{v}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Rooms */}
+            {dxfResult.rooms?.length > 0 && (
+              <div style={{ marginBottom: 14 }}>
+                <Label>Rooms Detected</Label>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+                  {dxfResult.rooms.map((r,i) => (
+                    <div key={i} style={{ padding: "6px 12px", borderRadius: 20, background: `${C.primary}10`, border: `1px solid ${C.primary}30`, fontSize: 11, fontWeight: 600, color: C.primary }}>
+                      {r.name} {r.area_m2 ? `— ${r.area_m2}m²` : ""}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Openings + WWR */}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 14 }}>
+              <div style={{ background: C.white, borderRadius: 8, padding: 14, border: `1px solid ${C.border}` }}>
+                <Label>Openings Summary</Label>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8, fontSize: 12 }}>
+                  {[
+                    ["🚪 Doors",      dxfResult.openings.doors.length,      `${dxfResult.openings.door_area_m2}m²`],
+                    ["🪟 Windows",    dxfResult.openings.windows.length,    `${dxfResult.openings.window_area_m2}m²`],
+                    ["🌬 Ventilators",dxfResult.openings.ventilators.length,`${dxfResult.openings.vent_area_m2}m²`],
+                  ].map(([l,n,a]) => (
+                    <div key={l} style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span style={{ color: C.textMid }}>{l}: <strong>{n}</strong></span>
+                      <span style={{ color: C.textDim }}>{a}</span>
+                    </div>
+                  ))}
+                  <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 6, marginTop: 2, display: "flex", justifyContent: "space-between" }}>
+                    <span style={{ fontWeight: 700 }}>Window-Wall Ratio</span>
+                    <span style={{ fontWeight: 700, color: dxfResult.openings.wwr_pct < 15 ? C.red : dxfResult.openings.wwr_pct < 40 ? C.primary : C.amber }}>
+                      {dxfResult.openings.wwr_pct}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ background: C.white, borderRadius: 8, padding: 14, border: `1px solid ${C.border}` }}>
+                <Label>Thermal Analysis</Label>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8, fontSize: 12 }}>
+                  {[
+                    ["Baseline Cooling Load", `${dxfResult.thermal.cooling_load_baseline_W.toLocaleString()} W`],
+                    ["With Insulation",        `${dxfResult.thermal.cooling_load_insulated_W.toLocaleString()} W`],
+                    ["Potential Reduction",    `${dxfResult.thermal.cooling_reduction_pct}%`],
+                    ["Thermal Mass",           `${(dxfResult.thermal.thermal_mass_kJ/1000).toFixed(0)} MJ`],
+                  ].map(([l,v]) => (
+                    <div key={l} style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span style={{ color: C.textMid }}>{l}</span>
+                      <strong style={{ color: l.includes("Reduction") ? C.primary : C.text }}>{v}</strong>
+                    </div>
+                  ))}
+                  <div style={{ marginTop: 4, padding: "6px 8px", borderRadius: 6, background: `${C.accent}10`, fontSize: 11, color: C.accent, fontWeight: 600 }}>
+                    {dxfResult.thermal.vent_status}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* AI Recommendations */}
+            <div style={{ background: `${C.primary}06`, borderRadius: 8, padding: 14, border: `1px solid ${C.primary}20` }}>
+              <Label>🤖 AI Energy Optimisation Recommendations</Label>
+              <div style={{ marginTop: 10, fontSize: 13, color: C.textMid, lineHeight: 1.8, whiteSpace: "pre-wrap" }}>
+                {dxfResult.ai_recommendations}
+              </div>
+            </div>
+
+            {dxfResult.specs_found?.length > 0 && (
+              <div style={{ marginTop: 12 }}>
+                <Label>Specifications Found in Drawing</Label>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+                  {dxfResult.specs_found.map((s,i) => (
+                    <span key={i} style={{ fontSize: 10, padding: "3px 10px", borderRadius: 20, background: C.bg, border: `1px solid ${C.border}`, color: C.textMid }}>{s.substring(0,40)}</span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        {dxfResult?.error && (
+          <div style={{ marginTop: 12, color: C.red, fontSize: 12 }}>⚠ {dxfResult.error}</div>
+        )}
+      </Card>
+
+      {/* ── EXISTING SITE IQ CONTENT BELOW ────────────────────────────────── */}
+      <SiteIQContent editedParams={editedParams} options={options} siteParams={siteParams} updateSP={updateSP} onNav={onNav} />
+    </div>
+  );
+}
+
+// Extracted existing SiteIQ soil/climate/workforce content
+function SiteIQContent({ editedParams, options, siteParams, updateSP, onNav, activeSection }) {
 
   // ── Parse inputs ──────────────────────────────────────────────────────────
   const mc   = parseFloat(siteParams.moisture_content) || null;  // %
@@ -2621,281 +3152,249 @@ function SiteIQPanel({ editedParams, options, siteParams, updateSP, onNav }) {
 
   return (
     <div>
-      <SectionTitle sub="Enter geotechnical and meteorological parameters — extracted from brief where available, or fill manually. Analysis runs only when required fields are provided.">
-        Site Intelligence Engine
-      </SectionTitle>
+      {!activeSection && (
+        <SectionTitle sub="Enter geotechnical and meteorological parameters — extracted from brief where available, or fill manually.">
+          Site Intelligence Engine
+        </SectionTitle>
+      )}
 
-      {/* ── Parameter input section ── */}
-      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:20, marginBottom:24 }}>
+      {/* ── SOIL section ── */}
+      {(!activeSection || activeSection === "soil") && (
+        <div style={{ marginBottom: 24 }}>
+          <Card style={{ border: soilReady ? `1px solid ${C.primary}40` : `1px solid ${C.border}`, marginBottom: 16 }}>
+            <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:16 }}>
+              <span style={{ fontSize:20 }}>🏔</span>
+              <div style={{ fontWeight:700, fontSize:14 }}>Soil / Geotechnical Parameters</div>
+              {soilReady
+                ? <span style={{ fontSize:10, fontWeight:700, color:C.primary, background:`${C.primary}15`, padding:"2px 8px", borderRadius:10 }}>✓ Ready</span>
+                : <span style={{ fontSize:10, fontWeight:700, color:C.amber,   background:`${C.amber}15`,   padding:"2px 8px", borderRadius:10 }}>Bearing capacity + PI required</span>}
+            </div>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
+              <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Bearing Capacity *" field="bearing_capacity" unit="kN/m²" placeholder="e.g. 120" hint="Required — foundation type derived from this" />
+              <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Plasticity Index *"  field="plasticity_index" unit="—"    placeholder="e.g. 18"  hint="Required — shrink-swell risk from this" />
+              <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Moisture Content"    field="moisture_content" unit="%"     placeholder="e.g. 22"  hint="Optional — waterlogging risk" />
+              <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Clay Content"        field="clay_pct"         unit="%"     placeholder="e.g. 45"  hint="Optional — with sand %" />
+              <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Sand Content"        field="sand_pct"         unit="%"     placeholder="e.g. 35"  hint="Optional — liquefaction check" />
+            </div>
+          </Card>
+          {!soilReady && activeSection === "soil" && (
+            <Card style={{ textAlign:"center", padding:32, border:`1.5px dashed ${C.amber}50`, background:`${C.amber}04` }}>
+              <div style={{ fontSize:28, marginBottom:8 }}>🔒</div>
+              <div style={{ fontWeight:700, marginBottom:6 }}>Fill Bearing Capacity + Plasticity Index to unlock soil analysis</div>
+              <div style={{ fontSize:12, color:C.textDim }}>Or use Auto-fetch in Parameters → Basic tab to fill automatically from location.</div>
+            </Card>
+          )}
+          {soilReady && activeSection === "soil" && soilAnalysis && (
+            <SoilAnalysisResults soilAnalysis={soilAnalysis} bc={bc} pi={pi} mc={mc} clay={clay} sand={sand} />
+          )}
+        </div>
+      )}
 
-        {/* Soil parameters */}
-        <Card style={{ border: soilReady ? `1px solid ${C.primary}40` : `1px solid ${C.border}` }}>
-          <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:16 }}>
-            <span style={{ fontSize:20 }}>🏔</span>
-            <div style={{ fontWeight:700, fontSize:14 }}>Soil / Geotechnical Parameters</div>
-            {soilReady
-              ? <span style={{ fontSize:10, fontWeight:700, color:C.primary, background:`${C.primary}15`, padding:"2px 8px", borderRadius:10 }}>✓ Ready</span>
-              : <span style={{ fontSize:10, fontWeight:700, color:C.amber,   background:`${C.amber}15`,   padding:"2px 8px", borderRadius:10 }}>Bearing capacity + PI required</span>}
-          </div>
-          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
-            <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Bearing Capacity *" field="bearing_capacity" unit="kN/m²" placeholder="e.g. 120" hint="Required — foundation type derived from this" />
-            <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Plasticity Index *"  field="plasticity_index" unit="—"    placeholder="e.g. 18"  hint="Required — shrink-swell risk from this" />
-            <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Moisture Content"    field="moisture_content" unit="%"     placeholder="e.g. 22"  hint="Optional — waterlogging risk" />
-            <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Clay Content"        field="clay_pct"         unit="%"     placeholder="e.g. 45"  hint="Optional — with sand %" />
-            <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Sand Content"        field="sand_pct"         unit="%"     placeholder="e.g. 35"  hint="Optional — liquefaction check" />
-          </div>
-        </Card>
+      {/* ── CLIMATE section ── */}
+      {(!activeSection || activeSection === "climate") && (
+        <div style={{ marginBottom: 24 }}>
+          <Card style={{ border: climateReady ? `1px solid ${C.primary}40` : `1px solid ${C.border}`, marginBottom: 16 }}>
+            <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:16 }}>
+              <span style={{ fontSize:20 }}>🌤</span>
+              <div style={{ fontWeight:700, fontSize:14 }}>Climate / Meteorological Parameters</div>
+              {climateReady
+                ? <span style={{ fontSize:10, fontWeight:700, color:C.primary, background:`${C.primary}15`, padding:"2px 8px", borderRadius:10 }}>✓ Ready</span>
+                : <span style={{ fontSize:10, fontWeight:700, color:C.amber,   background:`${C.amber}15`,   padding:"2px 8px", borderRadius:10 }}>Rainfall + avg temp required</span>}
+            </div>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
+              <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Annual Rainfall *" field="annual_rainfall" unit="mm/yr" placeholder="e.g. 2800" hint="Required" />
+              <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Avg Temperature *" field="avg_temp"        unit="°C"    placeholder="e.g. 28"   hint="Required" />
+              <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Peak Temperature"  field="peak_temp"       unit="°C"    placeholder="e.g. 38"   hint="Optional" />
+            </div>
+            <div style={{ marginTop:12, padding:"10px 12px", background:`${C.accent}06`, borderRadius:8, border:`1px solid ${C.accent}20`, fontSize:11, color:C.textDim }}>
+              💡 Use Auto-fetch in Parameters → Basic tab to fill from location automatically.
+            </div>
+          </Card>
+          {!climateReady && activeSection === "climate" && (
+            <Card style={{ textAlign:"center", padding:32, border:`1.5px dashed ${C.amber}50`, background:`${C.amber}04` }}>
+              <div style={{ fontSize:28, marginBottom:8 }}>🔒</div>
+              <div style={{ fontWeight:700, marginBottom:6 }}>Fill Annual Rainfall + Avg Temperature to unlock climate analysis</div>
+            </Card>
+          )}
+          {climateReady && activeSection === "climate" && climateAnalysis && (
+            <ClimateAnalysisResults climateAnalysis={climateAnalysis} rain={rain} avgt={avgt} pkt={pkt} />
+          )}
+        </div>
+      )}
 
-        {/* Climate parameters */}
-        <Card style={{ border: climateReady ? `1px solid ${C.primary}40` : `1px solid ${C.border}` }}>
-          <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:16 }}>
-            <span style={{ fontSize:20 }}>🌤</span>
-            <div style={{ fontWeight:700, fontSize:14 }}>Climate / Meteorological Parameters</div>
-            {climateReady
-              ? <span style={{ fontSize:10, fontWeight:700, color:C.primary, background:`${C.primary}15`, padding:"2px 8px", borderRadius:10 }}>✓ Ready</span>
-              : <span style={{ fontSize:10, fontWeight:700, color:C.amber,   background:`${C.amber}15`,   padding:"2px 8px", borderRadius:10 }}>Rainfall + avg temp required</span>}
-          </div>
-          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
-            <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Annual Rainfall *" field="annual_rainfall" unit="mm/yr" placeholder="e.g. 2800" hint="Required — waterproofing and material selection" />
-            <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Avg Temperature *" field="avg_temp"        unit="°C"    placeholder="e.g. 28"   hint="Required — thermal mass and insulation strategy" />
-            <SiteInputRow siteParams={siteParams} updateSP={updateSP} label="Peak Temperature"  field="peak_temp"       unit="°C"    placeholder="e.g. 38"   hint="Optional — thermal stress detailing" />
-          </div>
-          <div style={{ marginTop:12, padding:"10px 12px", background:`${C.accent}06`, borderRadius:8, border:`1px solid ${C.accent}20`, fontSize:11, color:C.textDim }}>
-            💡 Tip: Include these in your project brief ("annual rainfall 2800mm, avg temp 28°C, bearing capacity 120 kN/m², PI 18") and they will be auto-extracted next time.
-          </div>
-        </Card>
-      </div>
+      {/* ── WORKFORCE section ── */}
+      {(!activeSection || activeSection === "workforce") && (
+        <WorkforceResults inputWorkers={inputWorkers} optWorkers={optWorkers} convDays={convDays}
+          cdiscDays={cdiscDays} daysSaved={daysSaved} labourSaving={labourSaving}
+          workerDiff={workerDiff} isOver={isOver} isUnder={isUnder} avgMult={avgMult}
+          duration={duration} totalArea={totalArea} labourRate={labourRate} />
+      )}
 
-      {/* Blocked state */}
-      {!allReady && (
+      {/* Full combined analysis when no activeSection (legacy SiteIQPanel view) */}
+      {!activeSection && allReady && soilAnalysis && climateAnalysis && (
+        <>
+          <SoilAnalysisResults soilAnalysis={soilAnalysis} bc={bc} pi={pi} mc={mc} clay={clay} sand={sand} />
+          <div style={{ height:20 }} />
+          <ClimateAnalysisResults climateAnalysis={climateAnalysis} rain={rain} avgt={avgt} pkt={pkt} />
+        </>
+      )}
+      {!activeSection && !allReady && (
         <Card style={{ textAlign:"center", padding:40, border:`1.5px dashed ${C.amber}50`, background:`${C.amber}04` }}>
           <div style={{ fontSize:32, marginBottom:12 }}>🔒</div>
           <div style={{ fontWeight:700, fontSize:15, marginBottom:8 }}>Analysis Blocked</div>
-          <div style={{ fontSize:13, color:C.textMid, marginBottom:16, lineHeight:1.7 }}>
-            Fill in the required fields above to run the site analysis.
-            <br />
-            {!soilReady    && <span style={{ color:C.red }}>Missing: Bearing Capacity + Plasticity Index.  </span>}
-            {!climateReady && <span style={{ color:C.red }}>Missing: Annual Rainfall + Avg Temperature.</span>}
+          <div style={{ fontSize:13, color:C.textMid, lineHeight:1.7 }}>
+            {!soilReady    && <span style={{ color:C.red, display:"block" }}>Missing: Bearing Capacity + Plasticity Index</span>}
+            {!climateReady && <span style={{ color:C.red, display:"block" }}>Missing: Annual Rainfall + Avg Temperature</span>}
           </div>
         </Card>
       )}
-
-      {/* ── Full analysis — only shown when allReady ── */}
-      {allReady && (
-        <>
-          {/* Top stat strip */}
-          <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:16, marginBottom:24 }}>
-            <Card style={{ padding:16, border:`1px solid ${soilAnalysis.overallRiskColor}30` }}>
-              <div style={{ fontSize:18, marginBottom:4 }}>🏔</div>
-              <Label>Soil Risk</Label>
-              <div style={{ fontSize:18, fontWeight:800, color:soilAnalysis.overallRiskColor }}>{soilAnalysis.overallRisk}</div>
-              <div style={{ fontSize:11, color:C.textDim }}>{soilAnalysis.bcClass}</div>
-            </Card>
-            <Card style={{ padding:16, border:`1px solid ${soilAnalysis.bcColor}30` }}>
-              <div style={{ fontSize:18, marginBottom:4 }}>⚓</div>
-              <Label>Foundation Type</Label>
-              <div style={{ fontSize:13, fontWeight:700, color:soilAnalysis.bcColor, lineHeight:1.3 }}>{soilAnalysis.foundationType}</div>
-            </Card>
-            <Card style={{ padding:16, border:`1px solid ${climateAnalysis.overallRiskColor}30` }}>
-              <div style={{ fontSize:18, marginBottom:4 }}>🌤</div>
-              <Label>Climate Risk</Label>
-              <div style={{ fontSize:18, fontWeight:800, color:climateAnalysis.overallRiskColor }}>{climateAnalysis.overallRisk}</div>
-              <div style={{ fontSize:11, color:C.textDim }}>{climateAnalysis.tempClass} · {climateAnalysis.monsoonRisk} monsoon</div>
-            </Card>
-            <Card style={{ padding:16, border:`1px solid ${C.primary}30` }}>
-              <div style={{ fontSize:18, marginBottom:4 }}>⚡</div>
-              <Label>HVAC Saving Est.</Label>
-              <div style={{ fontSize:12, fontWeight:700, color:C.primary, lineHeight:1.4 }}>{climateAnalysis.hvacSaving}</div>
-            </Card>
-          </div>
-
-          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:20, marginBottom:20 }}>
-
-            {/* Soil analysis results */}
-            <Card>
-              <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:14 }}>
-                <span style={{ fontSize:18 }}>🏔</span>
-                <div style={{ fontWeight:700, fontSize:14 }}>Soil Analysis Results</div>
-                <span style={{ background:soilAnalysis.overallRiskColor, color:"#fff", fontSize:9, fontWeight:700, padding:"2px 7px", borderRadius:20 }}>{soilAnalysis.overallRisk}</span>
-              </div>
-
-              {/* Key metrics */}
-              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:14 }}>
-                {[
-                  ["Bearing Capacity", `${bc} kN/m²`, soilAnalysis.bcColor],
-                  ["Foundation Required", soilAnalysis.foundationType, soilAnalysis.bcColor],
-                  ["Plasticity Index", `${pi} — ${soilAnalysis.piClass}`, pi>17?C.red:pi>7?C.amber:C.primary],
-                  ["Shrink-Swell Risk", soilAnalysis.shrinkSwell, pi>17?C.red:pi>7?C.amber:C.primary],
-                  ...(mc != null ? [["Moisture Content", `${mc}%`, mc>30?C.red:mc>20?C.amber:C.primary]] : []),
-                  ...(clay != null ? [["Clay / Sand", `${clay}% / ${sand||"?"}%`, clay>50?C.amber:C.primary]] : []),
-                ].map(([k,v,c])=>(
-                  <div key={k} style={{ background:C.bg, borderRadius:8, padding:"8px 10px", border:`1px solid ${C.border}` }}>
-                    <Label>{k}</Label>
-                    <div style={{ fontSize:12, fontWeight:600, color:c, lineHeight:1.4 }}>{v}</div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Risk flags */}
-              {soilAnalysis.risks.length > 0 && (
-                <div style={{ marginBottom:14 }}>
-                  <Label>Risk Flags</Label>
-                  {soilAnalysis.risks.map((r,i) => (
-                    <div key={i} style={{ display:"flex", alignItems:"flex-start", gap:6, marginTop:8, padding:"8px 10px", borderRadius:8, background: r.level==="critical"?`${C.red}08`:r.level==="high"?`${C.red}06`:`${C.amber}06`, border:`1px solid ${r.level==="critical"?C.red:r.level==="high"?C.red:C.amber}25` }}>
-                      <RiskTag level={r.level} />
-                      <span style={{ fontSize:11, color:C.textMid, lineHeight:1.5 }}>{r.msg}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Avoid materials */}
-              {soilAnalysis.avoidMaterials.length > 0 && (
-                <div style={{ marginBottom:14 }}>
-                  <Label>Avoid — Soil Incompatible</Label>
-                  {soilAnalysis.avoidMaterials.map((a,i) => (
-                    <div key={i} style={{ display:"flex", gap:8, marginTop:6, padding:"7px 10px", background:`${C.red}06`, border:`1px solid ${C.red}20`, borderRadius:7, fontSize:11 }}>
-                      <span style={{ color:C.red, fontWeight:700, flexShrink:0 }}>✗</span>
-                      <div><strong style={{ color:C.red }}>{CDISC_MATERIALS.find(m=>m.key===a.key)?.label||a.key}</strong><br/><span style={{ color:C.textMid }}>{a.reason}</span></div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Engineering recommendations */}
-              <Label>Engineering Recommendations</Label>
-              {soilAnalysis.recommendations.map((r,i)=>(
-                <div key={i} style={{ display:"flex", gap:8, padding:"5px 0", borderBottom:i<soilAnalysis.recommendations.length-1?`1px solid ${C.border}`:"none", fontSize:11, color:C.textMid }}>
-                  <span style={{ color:C.primary, fontWeight:700, flexShrink:0 }}>›</span>{r}
-                </div>
-              ))}
-            </Card>
-
-            {/* Climate analysis results */}
-            <Card>
-              <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:14 }}>
-                <span style={{ fontSize:18 }}>🌤</span>
-                <div style={{ fontWeight:700, fontSize:14 }}>Climate Analysis Results</div>
-                <span style={{ background:climateAnalysis.overallRiskColor, color:"#fff", fontSize:9, fontWeight:700, padding:"2px 7px", borderRadius:20 }}>{climateAnalysis.overallRisk}</span>
-              </div>
-
-              {/* Key metrics */}
-              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:14 }}>
-                {[
-                  ["Annual Rainfall",`${rain}mm — ${climateAnalysis.rainClass}`,climateAnalysis.rainColor],
-                  ["Monsoon Risk",climateAnalysis.monsoonRisk,climateAnalysis.rainColor],
-                  ["Avg Temperature",`${avgt}°C — ${climateAnalysis.tempClass}`,avgt>30?C.red:avgt>22?C.amber:C.primary],
-                  ["Cooling Load",climateAnalysis.coolingLoad,avgt>30?C.red:avgt>22?C.amber:C.primary],
-                  ...(pkt!=null?[["Peak Temperature",`${pkt}°C`,pkt>42?C.red:C.amber]]:[] ),
-                  ["Insulation Strategy",climateAnalysis.insulation,C.accent],
-                ].map(([k,v,c])=>(
-                  <div key={k} style={{ background:C.bg, borderRadius:8, padding:"8px 10px", border:`1px solid ${C.border}` }}>
-                    <Label>{k}</Label>
-                    <div style={{ fontSize:11, fontWeight:600, color:c, lineHeight:1.4 }}>{v}</div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Risk flags */}
-              {climateAnalysis.risks.length > 0 && (
-                <div style={{ marginBottom:14 }}>
-                  <Label>Risk Flags</Label>
-                  {climateAnalysis.risks.map((r,i)=>(
-                    <div key={i} style={{ display:"flex", alignItems:"flex-start", gap:6, marginTop:8, padding:"8px 10px", borderRadius:8, background:`${r.level==="high"?C.red:C.amber}06`, border:`1px solid ${r.level==="high"?C.red:C.amber}25` }}>
-                      <RiskTag level={r.level} />
-                      <span style={{ fontSize:11, color:C.textMid, lineHeight:1.5 }}>{r.msg}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Avoid materials */}
-              {climateAnalysis.avoidMaterials.length > 0 && (
-                <div style={{ marginBottom:14 }}>
-                  <Label>Avoid — Climate Incompatible</Label>
-                  {climateAnalysis.avoidMaterials.map((a,i)=>(
-                    <div key={i} style={{ display:"flex", gap:8, marginTop:6, padding:"7px 10px", background:`${C.red}06`, border:`1px solid ${C.red}20`, borderRadius:7, fontSize:11 }}>
-                      <span style={{ color:C.red, fontWeight:700, flexShrink:0 }}>✗</span>
-                      <div><strong style={{ color:C.red }}>{CDISC_MATERIALS.find(m=>m.key===a.key)?.label||a.key}</strong><br/><span style={{ color:C.textMid }}>{a.reason}</span></div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Recommendations */}
-              <Label>Climate Recommendations</Label>
-              {climateAnalysis.recommendations.map((r,i)=>(
-                <div key={i} style={{ display:"flex", gap:8, padding:"5px 0", borderBottom:i<climateAnalysis.recommendations.length-1?`1px solid ${C.border}`:"none", fontSize:11, color:C.textMid }}>
-                  <span style={{ color:C.accent, fontWeight:700, flexShrink:0 }}>›</span>{r}
-                </div>
-              ))}
-            </Card>
-          </div>
-
-          {/* ── Favoured materials summary ── */}
-          {(allFavour.size > 0 || allAvoid.size > 0) && (
-            <Card style={{ marginBottom:20 }}>
-              <SectionTitle sub="Based on your soil and climate parameters — these materials are flagged in the Analysis panel">Site-Specific Material Guidance</SectionTitle>
-              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:20 }}>
-                {allFavour.size > 0 && (
-                  <div>
-                    <Label>Recommended for this site</Label>
-                    <div style={{ display:"flex", flexWrap:"wrap", gap:8, marginTop:8 }}>
-                      {[...allFavour].map(k => {
-                        const m = CDISC_MATERIALS.find(x=>x.key===k);
-                        return m ? <span key={k} style={{ fontSize:11, fontWeight:600, color:C.primary, background:`${C.primary}12`, border:`1px solid ${C.primary}30`, padding:"4px 10px", borderRadius:20 }}>✓ {m.label}</span> : null;
-                      })}
-                    </div>
-                  </div>
-                )}
-                {allAvoid.size > 0 && (
-                  <div>
-                    <Label>Flagged — review before specifying</Label>
-                    <div style={{ display:"flex", flexWrap:"wrap", gap:8, marginTop:8 }}>
-                      {[...allAvoid].map(k => {
-                        const m = CDISC_MATERIALS.find(x=>x.key===k);
-                        return m ? <span key={k} style={{ fontSize:11, fontWeight:600, color:C.red, background:`${C.red}10`, border:`1px solid ${C.red}25`, padding:"4px 10px", borderRadius:20 }}>✗ {m.label}</span> : null;
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </Card>
-          )}
-
-          {/* ── Workforce card ── */}
-          <Card>
-            <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:14 }}>
-              <span style={{ fontSize:20 }}>👷</span>
-              <div style={{ fontWeight:700, fontSize:14 }}>Workforce Optimisation</div>
-            </div>
-            {(isOver||isUnder) && (
-              <div style={{ background:`${C.amber}10`, border:`1px solid ${C.amber}30`, borderRadius:8, padding:"8px 12px", marginBottom:12, fontSize:11, color:C.amber }}>
-                ⚠ Brief states <strong>{inputWorkers} workers</strong> — optimal for this project with CDISC is <strong>{optWorkers}</strong>.
-                {isOver ? ` Reducing by ${workerDiff} saves labour cost without extending timeline.` : ` You need ${Math.abs(workerDiff)} more workers to meet the stated ${duration}-day duration.`}
-              </div>
-            )}
-            <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:12 }}>
-              {[
-                ["Workers (Brief)",`${inputWorkers}`,C.amber,"👷"],
-                ["Optimal Workers",`${optWorkers}`,C.primary,"⚡"],
-                ["CDISC Build Time",`${cdiscDays}d`,C.primary,"📅"],
-                ["Labour Saving",`₹${(labourSaving/1e5).toFixed(1)}L`,C.primary,"💰"],
-              ].map(([k,v,c,icon])=>(
-                <div key={k} style={{ background:C.bg, borderRadius:8, padding:"12px 14px", border:`1px solid ${C.border}` }}>
-                  <div style={{ fontSize:18, marginBottom:3 }}>{icon}</div>
-                  <Label>{k}</Label>
-                  <div style={{ fontSize:20, fontWeight:800, color:c }}>{v}</div>
-                </div>
-              ))}
-            </div>
-            <div style={{ marginTop:10, fontSize:10, color:C.textDim, fontStyle:"italic" }}>
-              Optimal = workers to complete {totalArea.toLocaleString()}m² in {duration} days at CDISC speed ×{avgMult.toFixed(2)}. Labour ₹{labourRate}/day + 15% overhead.
-            </div>
-          </Card>
-        </>
-      )}
     </div>
+  );
+}
+
+
+// ── Soil results sub-component ────────────────────────────────────────────────
+function SoilAnalysisResults({ soilAnalysis, bc, pi, mc, clay, sand }) {
+  if (!soilAnalysis) return null;
+  return (
+    <Card>
+      <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:14 }}>
+        <span style={{ fontSize:18 }}>🏔</span>
+        <div style={{ fontWeight:700, fontSize:14 }}>Soil Analysis Results</div>
+        <span style={{ background:soilAnalysis.overallRiskColor, color:"#fff", fontSize:9, fontWeight:700, padding:"2px 7px", borderRadius:20 }}>{soilAnalysis.overallRisk}</span>
+      </div>
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:14 }}>
+        {[
+          ["Bearing Capacity", `${bc} kN/m²`, soilAnalysis.bcColor],
+          ["Foundation Required", soilAnalysis.foundationType, soilAnalysis.bcColor],
+          ["Plasticity Index", `${pi} — ${soilAnalysis.piClass}`, pi>17?C.red:pi>7?C.amber:C.primary],
+          ["Shrink-Swell Risk", soilAnalysis.shrinkSwell, pi>17?C.red:pi>7?C.amber:C.primary],
+          ...(mc != null ? [["Moisture Content", `${mc}%`, mc>30?C.red:mc>20?C.amber:C.primary]] : []),
+          ...(clay != null ? [["Clay / Sand", `${clay}% / ${sand||"?"}%`, clay>50?C.amber:C.primary]] : []),
+        ].map(([k,v,c]) => (
+          <div key={k} style={{ background:C.bg, borderRadius:8, padding:"8px 10px", border:`1px solid ${C.border}` }}>
+            <Label>{k}</Label><div style={{ fontSize:12, fontWeight:600, color:c, lineHeight:1.4 }}>{v}</div>
+          </div>
+        ))}
+      </div>
+      {soilAnalysis.risks.length > 0 && (
+        <div style={{ marginBottom:14 }}>
+          <Label>Risk Flags</Label>
+          {soilAnalysis.risks.map((r,i) => (
+            <div key={i} style={{ display:"flex", alignItems:"flex-start", gap:6, marginTop:8, padding:"8px 10px", borderRadius:8, background:`${r.level==="critical"?C.red:r.level==="high"?C.red:C.amber}06`, border:`1px solid ${r.level==="critical"?C.red:r.level==="high"?C.red:C.amber}25` }}>
+              <RiskTag level={r.level} /><span style={{ fontSize:11, color:C.textMid, lineHeight:1.5 }}>{r.msg}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {soilAnalysis.avoidMaterials.length > 0 && (
+        <div style={{ marginBottom:14 }}>
+          <Label>Avoid — Soil Incompatible</Label>
+          {soilAnalysis.avoidMaterials.map((a,i) => (
+            <div key={i} style={{ display:"flex", gap:8, marginTop:6, padding:"7px 10px", background:`${C.red}06`, border:`1px solid ${C.red}20`, borderRadius:7, fontSize:11 }}>
+              <span style={{ color:C.red, fontWeight:700, flexShrink:0 }}>✗</span>
+              <div><strong style={{ color:C.red }}>{CDISC_MATERIALS.find(m=>m.key===a.key)?.label||a.key}</strong><br/><span style={{ color:C.textMid }}>{a.reason}</span></div>
+            </div>
+          ))}
+        </div>
+      )}
+      <Label>Engineering Recommendations</Label>
+      {soilAnalysis.recommendations.map((r,i) => (
+        <div key={i} style={{ display:"flex", gap:8, padding:"5px 0", borderBottom:i<soilAnalysis.recommendations.length-1?`1px solid ${C.border}`:"none", fontSize:11, color:C.textMid }}>
+          <span style={{ color:C.primary, fontWeight:700, flexShrink:0 }}>›</span>{r}
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+// ── Climate results sub-component ─────────────────────────────────────────────
+function ClimateAnalysisResults({ climateAnalysis, rain, avgt, pkt }) {
+  if (!climateAnalysis) return null;
+  return (
+    <Card>
+      <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:14 }}>
+        <span style={{ fontSize:18 }}>🌤</span>
+        <div style={{ fontWeight:700, fontSize:14 }}>Climate Analysis Results</div>
+        <span style={{ background:climateAnalysis.overallRiskColor, color:"#fff", fontSize:9, fontWeight:700, padding:"2px 7px", borderRadius:20 }}>{climateAnalysis.overallRisk}</span>
+      </div>
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:14 }}>
+        {[
+          ["Annual Rainfall", `${rain}mm — ${climateAnalysis.rainClass}`, climateAnalysis.rainColor],
+          ["Monsoon Risk", climateAnalysis.monsoonRisk, climateAnalysis.rainColor],
+          ["Avg Temperature", `${avgt}°C — ${climateAnalysis.tempClass}`, avgt>30?C.red:avgt>22?C.amber:C.primary],
+          ["Cooling Load", climateAnalysis.coolingLoad, avgt>30?C.red:avgt>22?C.amber:C.primary],
+          ...(pkt!=null?[["Peak Temperature",`${pkt}°C`,pkt>42?C.red:C.amber]]:[]),
+          ["Insulation Strategy", climateAnalysis.insulation, C.accent],
+        ].map(([k,v,c]) => (
+          <div key={k} style={{ background:C.bg, borderRadius:8, padding:"8px 10px", border:`1px solid ${C.border}` }}>
+            <Label>{k}</Label><div style={{ fontSize:11, fontWeight:600, color:c, lineHeight:1.4 }}>{v}</div>
+          </div>
+        ))}
+      </div>
+      {climateAnalysis.risks.length > 0 && (
+        <div style={{ marginBottom:14 }}>
+          <Label>Risk Flags</Label>
+          {climateAnalysis.risks.map((r,i) => (
+            <div key={i} style={{ display:"flex", alignItems:"flex-start", gap:6, marginTop:8, padding:"8px 10px", borderRadius:8, background:`${r.level==="high"?C.red:C.amber}06`, border:`1px solid ${r.level==="high"?C.red:C.amber}25` }}>
+              <RiskTag level={r.level} /><span style={{ fontSize:11, color:C.textMid, lineHeight:1.5 }}>{r.msg}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {climateAnalysis.avoidMaterials.length > 0 && (
+        <div style={{ marginBottom:14 }}>
+          <Label>Avoid — Climate Incompatible</Label>
+          {climateAnalysis.avoidMaterials.map((a,i) => (
+            <div key={i} style={{ display:"flex", gap:8, marginTop:6, padding:"7px 10px", background:`${C.red}06`, border:`1px solid ${C.red}20`, borderRadius:7, fontSize:11 }}>
+              <span style={{ color:C.red, fontWeight:700, flexShrink:0 }}>✗</span>
+              <div><strong style={{ color:C.red }}>{CDISC_MATERIALS.find(m=>m.key===a.key)?.label||a.key}</strong><br/><span style={{ color:C.textMid }}>{a.reason}</span></div>
+            </div>
+          ))}
+        </div>
+      )}
+      <Label>Climate Recommendations</Label>
+      {climateAnalysis.recommendations.map((r,i) => (
+        <div key={i} style={{ display:"flex", gap:8, padding:"5px 0", borderBottom:i<climateAnalysis.recommendations.length-1?`1px solid ${C.border}`:"none", fontSize:11, color:C.textMid }}>
+          <span style={{ color:C.accent, fontWeight:700, flexShrink:0 }}>›</span>{r}
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+// ── Workforce results sub-component ───────────────────────────────────────────
+function WorkforceResults({ inputWorkers, optWorkers, convDays, cdiscDays, daysSaved, labourSaving, workerDiff, isOver, isUnder, avgMult, duration, totalArea, labourRate }) {
+  return (
+    <Card>
+      <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:14 }}>
+        <span style={{ fontSize:20 }}>👷</span>
+        <div style={{ fontWeight:700, fontSize:14 }}>Workforce Optimisation</div>
+      </div>
+      {(isOver||isUnder) && (
+        <div style={{ background:`${C.amber}10`, border:`1px solid ${C.amber}30`, borderRadius:8, padding:"8px 12px", marginBottom:12, fontSize:11, color:C.amber }}>
+          ⚠ Brief states <strong>{inputWorkers} workers</strong> — optimal with CDISC is <strong>{optWorkers}</strong>.
+          {isOver ? ` Reducing by ${workerDiff} saves labour cost without extending timeline.` : ` Need ${Math.abs(workerDiff)} more workers to meet the ${duration}-day duration.`}
+        </div>
+      )}
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:12 }}>
+        {[
+          ["Workers (Brief)", `${inputWorkers}`, C.amber, "👷"],
+          ["Optimal Workers", `${optWorkers}`,   C.primary, "⚡"],
+          ["CDISC Build Time",`${cdiscDays}d`,   C.primary, "📅"],
+          ["Labour Saving",   `₹${(labourSaving/1e5).toFixed(1)}L`, C.primary, "💰"],
+        ].map(([k,v,c,icon]) => (
+          <div key={k} style={{ background:C.bg, borderRadius:8, padding:"12px 14px", border:`1px solid ${C.border}` }}>
+            <div style={{ fontSize:18, marginBottom:3 }}>{icon}</div>
+            <Label>{k}</Label>
+            <div style={{ fontSize:20, fontWeight:800, color:c }}>{v}</div>
+          </div>
+        ))}
+      </div>
+      {totalArea && <div style={{ marginTop:10, fontSize:10, color:C.textDim, fontStyle:"italic" }}>
+        Optimal = workers to complete {totalArea?.toLocaleString()}m² in {duration} days at CDISC speed ×{avgMult?.toFixed(2)}. Labour ₹{labourRate}/day + 15% overhead.
+      </div>}
+    </Card>
   );
 }
 

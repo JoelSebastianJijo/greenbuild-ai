@@ -1503,3 +1503,322 @@ Make names realistic for Indian construction industry. No markdown."""
         }
 
     return {"status": "success", "location": body.project_location, "project_state": project_state, "suppliers": result}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DXF ANALYSIS ENDPOINT
+# Parses uploaded DXF text, extracts geometry, runs thermal/energy analysis
+# ─────────────────────────────────────────────────────────────────────────────
+import math, re as _re
+
+class DXFInput(BaseModel):
+    dxf_content: str          # raw DXF file text sent from frontend
+    climate_zone: str = "hot_humid"
+    avg_temp: float = 30.0
+    annual_rainfall: float = 2500.0
+
+@app.post("/analyse-dxf")
+def analyse_dxf(body: DXFInput):
+    lines = body.dxf_content.splitlines()
+
+    # ── Parse LINE entities ───────────────────────────────────────────────────
+    line_entities = []
+    i = 0
+    while i < len(lines):
+        if lines[i].strip() == '0' and i+1 < len(lines) and lines[i+1].strip() == 'LINE':
+            entity = {}
+            j = i + 2
+            while j < len(lines) - 1:
+                code = lines[j].strip()
+                val  = lines[j+1].strip()
+                if code == '0': break
+                try: entity[code] = float(val)
+                except: entity[code] = val
+                j += 2
+            line_entities.append(entity)
+            i = j
+        else:
+            i += 1
+
+    # ── Bounding box + floor area ─────────────────────────────────────────────
+    xs, ys, lengths = [], [], []
+    for e in line_entities:
+        x1,y1 = e.get('10',0), e.get('20',0)
+        x2,y2 = e.get('11',0), e.get('21',0)
+        xs += [x1,x2]; ys += [y1,y2]
+        lengths.append(math.sqrt((x2-x1)**2+(y2-y1)**2))
+
+    if not xs:
+        return {"error": "No geometry found in DXF file"}
+
+    raw_w = max(xs)-min(xs)
+    raw_h = max(ys)-min(ys)
+    # Auto-detect units
+    if raw_w > 5000:   scale = 1000  # mm
+    elif raw_w > 500:  scale = 100   # cm
+    else:              scale = 1     # m
+    width_m  = round(raw_w/scale, 2)
+    height_m = round(raw_h/scale, 2)
+    floor_area = round(width_m * height_m, 1)
+
+    # ── Parse MTEXT for room labels, opening sizes, specs ────────────────────
+    mtext_blocks = []
+    i = 0
+    while i < len(lines):
+        if lines[i].strip() == '0' and i+1 < len(lines) and lines[i+1].strip() == 'MTEXT':
+            block = {}
+            j = i+2
+            while j < len(lines)-1:
+                code = lines[j].strip()
+                if code == '0': break
+                val = lines[j+1].strip()
+                if code in ('1','3'):
+                    block[code] = block.get(code,'') + val
+                j += 2
+            mtext_blocks.append(block)
+            i = j
+        else:
+            i += 1
+
+    # Extract all text
+    all_text = []
+    for b in mtext_blocks:
+        raw = (b.get('1','') + b.get('3','')).strip()
+        clean = _re.sub(r'\{[^}]*\}|\\[A-Za-z0-9.;]+', '', raw).replace('\\P','\n').strip()
+        if clean and clean not in ('1',''):
+            all_text.append(clean)
+
+    # Parse rooms
+    rooms = []
+    for t in all_text:
+        m = _re.search(r'(LIVING ROOM|BED ?ROOM|KITCHEN|TOILET|BATH|STORE|DINING|HALL|VERANDAH|PORCH)', t, _re.I)
+        dim = _re.search(r'(\d+)[xX×](\d+)', t)
+        if m:
+            w_cm = int(dim.group(1))/100 if dim else None
+            h_cm = int(dim.group(2))/100 if dim else None
+            rooms.append({
+                "name": m.group(1).title(),
+                "width_m": w_cm, "height_m": h_cm,
+                "area_m2": round(w_cm*h_cm,1) if (w_cm and h_cm) else None
+            })
+
+    # Parse openings (doors, windows, ventilators)
+    doors, windows, ventilators = [], [], []
+    opening_table = False
+    for t in all_text:
+        m_size = _re.search(r'(\d+)[xX×](\d+)', t)
+        m_nos  = _re.search(r'\b(\d+)\b', t)
+        if 'DOOR' in t.upper() or _re.match(r'D\d', t.strip()):
+            if m_size:
+                doors.append({"size": t.strip(), "w": int(m_size.group(1)), "h": int(m_size.group(2))})
+        elif 'WINDOW' in t.upper() or _re.match(r'W\d', t.strip()):
+            if m_size:
+                windows.append({"size": t.strip(), "w": int(m_size.group(1)), "h": int(m_size.group(2))})
+        elif 'VENTILATOR' in t.upper() or t.strip().startswith('V'):
+            if m_size:
+                ventilators.append({"size": t.strip(), "w": int(m_size.group(1)), "h": int(m_size.group(2))})
+
+    # Parse slab/structural specs
+    slab_thickness_cm = None
+    m = _re.search(r'(\d+)\s*cm\s*THICK', ' '.join(all_text), _re.I)
+    if m: slab_thickness_cm = int(m.group(1))
+
+    specs_found = [t for t in all_text if any(k in t.upper() for k in ['FOUNDATION','WALL','LINTEL','SLAB','PLASTER','FLOOR','PAINT','WEATHER','RAMMED','EARTH'])]
+
+    # ── Thermal / energy analysis ─────────────────────────────────────────────
+    # Wall area estimate (perimeter × assumed wall height 3m)
+    perimeter_m = 2*(width_m+height_m)
+    wall_height_m = 3.0
+    gross_wall_area = perimeter_m * wall_height_m
+
+    # Opening areas
+    door_area   = sum(d['w']*d['h']/10000 for d in doors)      # cm² → m²
+    window_area = sum(w['w']*w['h']/10000 for w in windows)
+    vent_area   = sum(v['w']*v['h']/10000 for v in ventilators)
+    total_opening_area = door_area + window_area + vent_area
+    net_wall_area      = gross_wall_area - total_opening_area
+
+    # WWR — Window-to-Wall Ratio (industry standard 20–40%)
+    wwr = round((window_area / gross_wall_area)*100, 1) if gross_wall_area > 0 else 0
+
+    # Thermal mass from slab
+    slab_t = (slab_thickness_cm or 12) / 100  # m
+    thermal_mass_kJ = round(floor_area * slab_t * 2400 * 0.88, 0)  # concrete: ρ=2400 c=0.88
+
+    # Cooling load estimate (simplified ASHRAE approach)
+    cz = body.climate_zone
+    dt = max(0, body.avg_temp - 26)  # degree-hours above comfort
+    solar_gain_factor = 1.3 if cz == "hot_humid" else 1.5 if cz == "hot_dry" else 1.0
+    U_wall  = 2.8   # W/m²K — uninsulated brick baseline
+    U_glass = 5.8   # W/m²K — single glass
+    cooling_load_W = round((net_wall_area*U_wall + window_area*U_glass) * dt * solar_gain_factor, 0)
+
+    # Insulation potential reduction
+    U_wall_insulated = 0.35  # W/m²K with 50mm EPS
+    U_glass_dg       = 2.8   # W/m²K double glazed
+    cooling_load_insulated_W = round((net_wall_area*U_wall_insulated + window_area*U_glass_dg) * dt * solar_gain_factor, 0)
+    cooling_reduction_pct = round((1 - cooling_load_insulated_W/max(cooling_load_W,1))*100, 1) if cooling_load_W > 0 else 0
+
+    # Natural ventilation potential
+    cross_vent_score = min(100, int((vent_area/floor_area)*1000 + (window_area/gross_wall_area)*200))
+    if wwr < 15:   vent_status = "Poor — increase window area"
+    elif wwr < 25: vent_status = "Adequate — consider adding cross-ventilation vents"
+    elif wwr < 40: vent_status = "Good — optimise window placement for prevailing breeze"
+    else:          vent_status = "High WWR — solar shading required to prevent overheating"
+
+    # ── AI recommendations ────────────────────────────────────────────────────
+    rooms_summary = ", ".join(f"{r['name']} ({r['area_m2']}m²)" for r in rooms if r['area_m2'])
+    spec_text = " | ".join(specs_found[:6])
+
+    prompt = f"""You are a sustainable building engineer analysing a DXF building plan.
+
+Building data extracted:
+- Floor area: {floor_area} m² ({width_m}m × {height_m}m)
+- Rooms: {rooms_summary or 'not labelled'}
+- Windows: {len(windows)} units, total area {window_area:.1f}m² (WWR = {wwr}%)
+- Doors: {len(doors)} units | Ventilators: {len(ventilators)} units
+- Slab: {slab_thickness_cm or 12}cm RCC
+- Estimated cooling load: {cooling_load_W:.0f}W baseline → {cooling_load_insulated_W:.0f}W with insulation ({cooling_reduction_pct}% reduction)
+- Natural ventilation status: {vent_status}
+- Climate zone: {cz} | Avg temp: {body.avg_temp}°C | Rainfall: {body.annual_rainfall}mm/yr
+- Specifications noted in drawing: {spec_text or 'none extracted'}
+
+Provide EXACTLY 5 specific, actionable recommendations numbered 1–5:
+1. Window optimisation (specific sizes or WWR target for this building)
+2. Wall insulation method (specific material, thickness, R-value)
+3. Natural cooling strategy (cross-ventilation, stack effect, shading)
+4. Roof/slab thermal improvement
+5. One CDISC sustainable material substitution most impactful for this specific layout
+
+Be specific to the numbers above. No markdown. Plain sentences only. Each recommendation one paragraph."""
+
+    ai_response = call_groq(prompt, max_tokens=600)
+
+    return {
+        "geometry": {
+            "floor_area_m2":   floor_area,
+            "width_m":         width_m,
+            "height_m":        height_m,
+            "perimeter_m":     round(perimeter_m,1),
+            "gross_wall_area": round(gross_wall_area,1),
+            "net_wall_area":   round(net_wall_area,1),
+            "slab_thickness_cm": slab_thickness_cm or 12,
+        },
+        "rooms": rooms,
+        "openings": {
+            "doors":       doors,
+            "windows":     windows,
+            "ventilators": ventilators,
+            "door_area_m2":   round(door_area,2),
+            "window_area_m2": round(window_area,2),
+            "vent_area_m2":   round(vent_area,2),
+            "total_opening_m2": round(total_opening_area,2),
+            "wwr_pct":     wwr,
+        },
+        "thermal": {
+            "cooling_load_baseline_W":   cooling_load_W,
+            "cooling_load_insulated_W":  cooling_load_insulated_W,
+            "cooling_reduction_pct":     cooling_reduction_pct,
+            "thermal_mass_kJ":           thermal_mass_kJ,
+            "vent_status":               vent_status,
+            "cross_vent_score":          cross_vent_score,
+        },
+        "specs_found": specs_found[:8],
+        "ai_recommendations": ai_response,
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SOIL AUTO-FETCH — proxies SoilGrids API
+# ─────────────────────────────────────────────────────────────────────────────
+class GeoInput(BaseModel):
+    lat: float
+    lon: float
+
+@app.post("/fetch-soil")
+def fetch_soil(body: GeoInput):
+    import urllib.request, json as _json
+    try:
+        url = f"https://rest.soilgrids.org/soilgrids/v2.0/properties/query?lat={body.lat}&lon={body.lon}&property=clay&property=sand&property=bdod&property=phh2o&property=soc&depth=0-30cm&value=mean"
+        req = urllib.request.Request(url, headers={"Accept":"application/json"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            data = _json.loads(r.read())
+        props = data.get("properties",{}).get("layers",[])
+        result = {}
+        for layer in props:
+            name = layer.get("name","")
+            val = None
+            try: val = layer["depths"][0]["values"]["mean"]
+            except: pass
+            if val is not None:
+                if name == "clay":  result["clay_pct"]  = round(val/10,1)   # g/kg → %
+                if name == "sand":  result["sand_pct"]  = round(val/10,1)
+                if name == "bdod":  result["bulk_density"] = round(val/100,2) # cg/cm³ → g/cm³
+                if name == "phh2o": result["ph"]        = round(val/10,1)
+                if name == "soc":   result["organic_carbon"] = round(val/10,2)
+        # Estimate bearing capacity from clay/sand ratio (simplified)
+        clay = result.get("clay_pct",30)
+        sand = result.get("sand_pct",40)
+        if clay > 50:   bc = 75
+        elif clay > 35: bc = 120
+        elif clay > 20: bc = 200
+        elif sand > 60: bc = 150
+        else:           bc = 250
+        result["bearing_capacity_est"] = bc
+        result["soil_type_est"] = "clay" if clay>40 else "sandy" if sand>60 else "loamy"
+        result["source"] = "SoilGrids v2.0"
+        return {"status":"success", "data": result}
+    except Exception as e:
+        return {"status":"error", "message": str(e), "data": {}}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CLIMATE AUTO-FETCH — proxies NASA POWER API
+# ─────────────────────────────────────────────────────────────────────────────
+@app.post("/fetch-climate")
+def fetch_climate(body: GeoInput):
+    import urllib.request, json as _json
+    try:
+        url = (f"https://power.larc.nasa.gov/api/temporal/climatology/point"
+               f"?parameters=T2M,PRECTOTCORR,RH2M,WS10M,ALLSKY_SFC_SW_DWN"
+               f"&community=RE&longitude={body.lon}&latitude={body.lat}&format=JSON")
+        req = urllib.request.Request(url, headers={"Accept":"application/json","User-Agent":"GreenBuildAI/1.0"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            data = _json.loads(r.read())
+        params = data.get("properties",{}).get("parameter",{})
+        # Annual averages
+        def ann_avg(key):
+            vals = params.get(key,{})
+            monthly = [v for k,v in vals.items() if k != "ANN" and v != -999]
+            return round(sum(monthly)/len(monthly),1) if monthly else None
+        def ann_total(key):
+            vals = params.get(key,{})
+            monthly = [v for k,v in vals.items() if k != "ANN" and v != -999]
+            return round(sum(monthly)*30,0) if monthly else None  # mm/month × 12 months approx
+
+        avg_temp    = ann_avg("T2M")
+        rainfall    = ann_total("PRECTOTCORR")
+        humidity    = ann_avg("RH2M")
+        wind        = ann_avg("WS10M")
+        solar       = ann_avg("ALLSKY_SFC_SW_DWN")
+
+        # Classify climate zone
+        if avg_temp and rainfall:
+            if avg_temp > 24 and rainfall > 1500: cz = "hot_humid"
+            elif avg_temp > 24 and rainfall < 800: cz = "hot_dry"
+            elif avg_temp < 15: cz = "cold"
+            elif avg_temp > 20: cz = "composite"
+            else: cz = "temperate"
+        else:
+            cz = "temperate"
+
+        return {"status":"success","data":{
+            "avg_temp":    avg_temp,
+            "annual_rainfall": rainfall,
+            "humidity_pct": humidity,
+            "wind_speed_ms": wind,
+            "solar_kwh_m2_day": solar,
+            "climate_zone_est": cz,
+            "source": "NASA POWER API",
+        }}
+    except Exception as e:
+        return {"status":"error","message":str(e),"data":{}}
