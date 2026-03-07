@@ -1520,34 +1520,42 @@ class DXFInput(BaseModel):
 def analyse_dxf(body: DXFInput):
     lines = body.dxf_content.splitlines()
 
-    # ── Parse LINE entities ───────────────────────────────────────────────────
-    line_entities = []
+    # ── Parse Geometry for Bounding Box ──────────────────────────────────────
+    xs, ys = [], []
     i = 0
     while i < len(lines):
-        if lines[i].strip() == '0' and i+1 < len(lines) and lines[i+1].strip() == 'LINE':
-            entity = {}
-            j = i + 2
-            while j < len(lines) - 1:
-                code = lines[j].strip()
-                val  = lines[j+1].strip()
-                if code == '0': break
-                try: entity[code] = float(val)
-                except: entity[code] = val
-                j += 2
-            line_entities.append(entity)
-            i = j
+        if lines[i].strip() == '0' and i+1 < len(lines):
+            ent_type = lines[i+1].strip()
+            # Look for common cad line formats
+            if ent_type in ('LINE', 'LWPOLYLINE', 'POLYLINE'):
+                j = i + 2
+                while j < len(lines) - 1:
+                    code = lines[j].strip()
+                    val  = lines[j+1].strip()
+                    if code == '0': break
+                    
+                    if code in ('10', '11'):
+                        try: xs.append(float(val))
+                        except: pass
+                    elif code in ('20', '21'):
+                        try: ys.append(float(val))
+                        except: pass
+                        
+                    j += 2
+                i = j
+            else:
+                i += 1
         else:
             i += 1
 
-    # ── Bounding box + floor area ─────────────────────────────────────────────
-    xs, ys, lengths = [], [], []
-    for e in line_entities:
-        x1,y1 = e.get('10',0), e.get('20',0)
-        x2,y2 = e.get('11',0), e.get('21',0)
-        xs += [x1,x2]; ys += [y1,y2]
-        lengths.append(math.sqrt((x2-x1)**2+(y2-y1)**2))
+    # Remove strict 0.0 if there are other valid points, as 0,0 is often the origin
+    if len(xs) > 2:
+        valid_xs = [x for x in xs if abs(x) > 0.001]
+        valid_ys = [y for y in ys if abs(y) > 0.001]
+        if valid_xs and valid_ys:
+            xs, ys = valid_xs, valid_ys
 
-    if not xs:
+    if len(xs) < 2 or len(ys) < 2:
         return {"error": "No geometry found in DXF file"}
 
     raw_w = max(xs)-min(xs)
@@ -1765,6 +1773,11 @@ def fetch_soil(body: GeoInput):
         else:           bc = 250
         result["bearing_capacity_est"] = bc
         result["soil_type_est"] = "clay" if clay>40 else "sandy" if sand>60 else "loamy"
+        
+        # Estimate PI and MC based on clay
+        result["plasticity_index_est"] = round(clay * 0.7)
+        result["moisture_content_est"] = round(15 + (clay * 0.2))
+
         result["source"] = "SoilGrids v2.0"
         return {"status":"success", "data": result}
     except Exception as e:
@@ -1779,7 +1792,7 @@ def fetch_climate(body: GeoInput):
     import urllib.request, json as _json
     try:
         url = (f"https://power.larc.nasa.gov/api/temporal/climatology/point"
-               f"?parameters=T2M,PRECTOTCORR,RH2M,WS10M,ALLSKY_SFC_SW_DWN"
+               f"?parameters=T2M,T2M_MAX,PRECTOTCORR,RH2M,WS10M,ALLSKY_SFC_SW_DWN"
                f"&community=RE&longitude={body.lon}&latitude={body.lat}&format=JSON")
         req = urllib.request.Request(url, headers={"Accept":"application/json","User-Agent":"GreenBuildAI/1.0"})
         with urllib.request.urlopen(req, timeout=10) as r:
@@ -1794,8 +1807,13 @@ def fetch_climate(body: GeoInput):
             vals = params.get(key,{})
             monthly = [v for k,v in vals.items() if k != "ANN" and v != -999]
             return round(sum(monthly)*30,0) if monthly else None  # mm/month × 12 months approx
+        def ann_max(key):
+            vals = params.get(key,{})
+            monthly = [v for k,v in vals.items() if k != "ANN" and v != -999]
+            return round(max(monthly), 1) if monthly else None
 
         avg_temp    = ann_avg("T2M")
+        peak_temp   = ann_max("T2M_MAX")
         rainfall    = ann_total("PRECTOTCORR")
         humidity    = ann_avg("RH2M")
         wind        = ann_avg("WS10M")
@@ -1813,6 +1831,7 @@ def fetch_climate(body: GeoInput):
 
         return {"status":"success","data":{
             "avg_temp":    avg_temp,
+            "peak_temp":   peak_temp,
             "annual_rainfall": rainfall,
             "humidity_pct": humidity,
             "wind_speed_ms": wind,

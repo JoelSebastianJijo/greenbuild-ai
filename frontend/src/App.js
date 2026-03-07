@@ -2,18 +2,20 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import axios from "axios";
 import jsPDF from "jspdf";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Cell } from "recharts";
+import { ClipboardList, SlidersHorizontal, BarChart2, Layers, MapPin, GitCompare, Truck, MessageSquare, Download, Building2, CloudSun, Microscope, Wrench, CircleDollarSign, ClipboardCheck, Anchor, Frame, Square, Home, BrainCircuit, AlertTriangle, Lightbulb, Lock, Search, FolderOpen, FileText, Globe, HardHat, Mountain, CheckCircle2, XCircle, Info, Leaf, RotateCcw, Store, ChevronRight, Zap, Calendar, Shield } from "lucide-react";
 
 const API = "http://localhost:8000";
 
 const C = {
-  bg: "#F8F9FC", sidebar: "#0F1923", sidebarAct: "#1A2D42",
-  white: "#FFFFFF", border: "#E4E9F0", text: "#0F1923",
+  bg: "#F5F7FA", sidebar: "#1A2332", sidebarAct: "#243447",
+  white: "#FFFFFF", border: "#E2E8F0", text: "#1A2332",
   textMid: "#4A5568", textDim: "#94A3B8",
-  primary: "#0EA371", accent: "#1565C0", amber: "#D97706", red: "#DC2626",
+  primary: "#0D9E73", accent: "#0D9E73", amber: "#F59E0B", red: "#EF4444",
+  pastelGreen: "#EEF9F5", pastelBlue: "#EEF4FF", pastelAmber: "#FEF9EE", pastelPurple: "#F4F0FF",
 };
 
-const GRADE_COLOR = { A: "#0EA371", B: "#10B981", C: "#D97706", D: "#F97316", F: "#DC2626" };
-const MAT_COLORS  = ["#0EA371","#1565C0","#7C3AED","#D97706","#DC2626","#0891B2","#0F766E","#9333EA"];
+const GRADE_COLOR = { A: "#0D9E73", B: "#10B981", C: "#F59E0B", D: "#F97316", F: "#EF4444" };
+const MAT_COLORS  = ["#0D9E73","#14B8A6","#06B6D4","#3B82F6","#8B5CF6","#F59E0B","#F97316","#10B981"];
 
 const CDISC_MATERIALS = [
   // Foundation
@@ -44,14 +46,14 @@ const CDISC_MATERIALS = [
 // Scores aligned with retrained model — each material has distinct sustainability_score,
 // carbon, and cost values derived from MATERIAL_PROPS in dataset.py
 const HARDCODED_BASE_SCORES = {
-  rammed_earth_found: { sustainability_score: 63, embodied_carbon: 42000,  cost_factor: 0.75, grade: "B", carbon_saving_pct: "~38% vs RCC",  speed_benefit: "Moderate (×1.0)", feasibility_label: "Medium", is_cdisc: true,  full_name: "Rammed Earth Foundation — Compressed natural soil layers" },
-  stone_rubble_found: { sustainability_score: 47, embodied_carbon: 68000,  cost_factor: 0.65, grade: "C", carbon_saving_pct: "~25% vs RCC",  speed_benefit: "Slow (×0.85)",    feasibility_label: "Medium", is_cdisc: true,  full_name: "Stone Rubble Foundation — Local stone with lime mortar" },
-  bamboo_frame:       { sustainability_score: 78, embodied_carbon: 28000,  cost_factor: 0.60, grade: "A", carbon_saving_pct: "~72% vs Steel", speed_benefit: "Fast (×1.4)",     feasibility_label: "Medium", is_cdisc: true,  full_name: "Bamboo Composite Frame — Engineered bamboo structural system" },
-  timber_frame:       { sustainability_score: 71, embodied_carbon: 38000,  cost_factor: 0.80, grade: "B", carbon_saving_pct: "~62% vs Steel", speed_benefit: "Fast (×1.3)",     feasibility_label: "High",   is_cdisc: true,  full_name: "Engineered Timber Frame — GLT/LVL structural timber" },
-  stabilised_mud:     { sustainability_score: 48, embodied_carbon: 55000,  cost_factor: 0.45, grade: "C", carbon_saving_pct: "~30% vs Brick", speed_benefit: "Slow (×0.90)",    feasibility_label: "Low",    is_cdisc: true,  full_name: "Stabilised Mud Block — Lime-stabilised compressed earth block" },
-  conventional_brick: { sustainability_score: 38, embodied_carbon: 105000, cost_factor: 0.90, grade: "D", carbon_saving_pct: "Baseline",       speed_benefit: "Standard (×1.0)", feasibility_label: "High",  is_cdisc: false, full_name: "Conventional Fired Brick — Standard clay fired brick (Baseline)" },
-  bamboo_roof:        { sustainability_score: 74, embodied_carbon: 30000,  cost_factor: 0.55, grade: "B", carbon_saving_pct: "~65% vs RCC",   speed_benefit: "Fast (×1.3)",     feasibility_label: "Medium", is_cdisc: true,  full_name: "Bamboo Reinforced Roof — Bamboo mat + lime plaster roofing" },
-  clay_tiles:         { sustainability_score: 61, embodied_carbon: 62000,  cost_factor: 0.70, grade: "B", carbon_saving_pct: "~20% vs RCC",   speed_benefit: "Moderate (×1.1)", feasibility_label: "High",   is_cdisc: true,  full_name: "Clay Tiles — Traditional fired clay roofing tiles" },
+  rammed_earth_found: { sustainability_score: 63, embodied_carbon: 42000,  cost_factor: 0.75, cost_per_m2: 850,  grade: "B", carbon_saving_pct: "~38% vs RCC",  speed_benefit: "Moderate (×1.0)", feasibility_label: "Medium", is_cdisc: true,  full_name: "Rammed Earth Foundation — Compressed natural soil layers" },
+  stone_rubble_found: { sustainability_score: 47, embodied_carbon: 68000,  cost_factor: 0.65, cost_per_m2: 750,  grade: "C", carbon_saving_pct: "~25% vs RCC",  speed_benefit: "Slow (×0.85)",    feasibility_label: "Medium", is_cdisc: true,  full_name: "Stone Rubble Foundation — Local stone with lime mortar" },
+  bamboo_frame:       { sustainability_score: 78, embodied_carbon: 28000,  cost_factor: 0.60, cost_per_m2: 680,  grade: "A", carbon_saving_pct: "~72% vs Steel", speed_benefit: "Fast (×1.4)",     feasibility_label: "Medium", is_cdisc: true,  full_name: "Bamboo Composite Frame — Engineered bamboo structural system" },
+  timber_frame:       { sustainability_score: 71, embodied_carbon: 38000,  cost_factor: 0.80, cost_per_m2: 1100, grade: "B", carbon_saving_pct: "~62% vs Steel", speed_benefit: "Fast (×1.3)",     feasibility_label: "High",   is_cdisc: true,  full_name: "Engineered Timber Frame — GLT/LVL structural timber" },
+  stabilised_mud:     { sustainability_score: 48, embodied_carbon: 55000,  cost_factor: 0.45, cost_per_m2: 520,  grade: "C", carbon_saving_pct: "~30% vs Brick", speed_benefit: "Slow (×0.90)",    feasibility_label: "Low",    is_cdisc: true,  full_name: "Stabilised Mud Block — Lime-stabilised compressed earth block" },
+  conventional_brick: { sustainability_score: 38, embodied_carbon: 105000, cost_factor: 0.90, cost_per_m2: 1350, grade: "D", carbon_saving_pct: "Baseline",       speed_benefit: "Standard (×1.0)", feasibility_label: "High",  is_cdisc: false, full_name: "Conventional Fired Brick — Standard clay fired brick (Baseline)" },
+  bamboo_roof:        { sustainability_score: 74, embodied_carbon: 30000,  cost_factor: 0.55, cost_per_m2: 620,  grade: "B", carbon_saving_pct: "~65% vs RCC",   speed_benefit: "Fast (×1.3)",     feasibility_label: "Medium", is_cdisc: true,  full_name: "Bamboo Reinforced Roof — Bamboo mat + lime plaster roofing" },
+  clay_tiles:         { sustainability_score: 61, embodied_carbon: 62000,  cost_factor: 0.70, cost_per_m2: 900,  grade: "B", carbon_saving_pct: "~20% vs RCC",   speed_benefit: "Moderate (×1.1)", feasibility_label: "High",   is_cdisc: true,  full_name: "Clay Tiles — Traditional fired clay roofing tiles" },
 };
 
 // Apply parameter-based score adjustments so hardcoded materials respond to project context
@@ -125,31 +127,30 @@ const TRACKER_POOLS = {
 };
 
 const COMPONENT_LABELS = { foundation: "Foundation", framing: "Framing", walls: "Walls", roofing: "Roofing" };
-const COMPONENT_ICONS  = { foundation: "🏗", framing: "🔩", walls: "🧱", roofing: "🏠" };
+const COMPONENT_ICONS  = { foundation: Anchor, framing: Frame, walls: Square, roofing: Home };
 
 const NAV = [
-  { id: "brief",        label: "Project Brief",      icon: "📋", step: 1 },
-  { id: "params",       label: "Parameters",         icon: "⚙️",  step: 2 },
-  { id: "analysis",     label: "Material Analysis",  icon: "📊", step: 3 },
-  { id: "components",   label: "Components",         icon: "🧩", step: 4 },
-  { id: "siteanalysis", label: "Site & Compliance",  icon: "🌱", step: 5 },
-  { id: "tracker",      label: "Impact Tracker",     icon: "🔄", step: 6 },
-  { id: "suppliers",    label: "Supplier Finder",    icon: "🏪", step: 7 },
-  { id: "chatbot",      label: "AI Assistant",       icon: "💬", step: 8 },
-  { id: "export",       label: "Export",             icon: "📤", step: 9 },
+  { id: "brief",        label: "Project Brief",      Icon: ClipboardList,     step: 1 },
+  { id: "params",       label: "Parameters",         Icon: SlidersHorizontal, step: 2 },
+  { id: "analysis",     label: "Material Analysis",  Icon: BarChart2,         step: 3 },
+  { id: "components",   label: "Components",         Icon: Layers,            step: 4 },
+  { id: "siteanalysis", label: "Site & Compliance",  Icon: MapPin,            step: 5 },
+  { id: "tracker",      label: "Impact Tracker",     Icon: GitCompare,        step: 6 },
+  { id: "suppliers",    label: "Supplier Finder",    Icon: Truck,             step: 7 },
+  { id: "export",       label: "Export",             Icon: Download,          step: 8 },
 ];
 
 const RETROFIT_NAV = [
-  { id: "brief",         label: "Project Brief",        icon: "📋", step: 1 },
-  { id: "retro_building",label: "Building Condition",   icon: "🏚",  step: 2 },
-  { id: "retro_env",     label: "Environmental Data",   icon: "🌦",  step: 3 },
-  { id: "retro_struct",  label: "Structural Analysis",  icon: "🔬", step: 4 },
-  { id: "retro_strategy",label: "Retrofit Strategy",    icon: "🛠",  step: 5 },
-  { id: "retro_cost",    label: "Cost & Carbon",        icon: "💰", step: 6 },
-  { id: "retro_output",  label: "Recommendations",      icon: "📋", step: 7 },
-  { id: "chatbot",       label: "AI Assistant",         icon: "💬", step: 8 },
-  { id: "export",        label: "Export",               icon: "📤", step: 9 },
+  { id: "brief",         label: "Project Brief",        Icon: ClipboardList,    step: 1 },
+  { id: "retro_building",label: "Building Condition",   Icon: Building2,        step: 2 },
+  { id: "retro_env",     label: "Environmental Data",   Icon: CloudSun,         step: 3 },
+  { id: "retro_struct",  label: "Structural Analysis",  Icon: Microscope,       step: 4 },
+  { id: "retro_strategy",label: "Retrofit Strategy",    Icon: Wrench,           step: 5 },
+  { id: "retro_cost",    label: "Cost & Carbon",        Icon: CircleDollarSign, step: 6 },
+  { id: "retro_output",  label: "Recommendations",      Icon: ClipboardCheck,   step: 7 },
+  { id: "export",        label: "Export",               Icon: Download,         step: 8 },
 ];
+
 
 // Retrofit intervention costs in ₹/m²
 const RETRO_COSTS = {
@@ -200,53 +201,58 @@ const SETTLEMENT_RISK = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const Card = ({ children, style = {} }) => (
-  <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: 24, boxShadow: "0 1px 3px rgba(0,0,0,0.06)", ...style }}>
+  <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 14, padding: 24, boxShadow: "0 1px 4px rgba(0,0,0,0.05)", ...style }}>
     {children}
   </div>
 );
 
 const SectionTitle = ({ children, sub }) => (
-  <div style={{ marginBottom: 20 }}>
-    <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: C.text }}>{children}</h2>
-    {sub && <p style={{ margin: "4px 0 0", fontSize: 13, color: C.textDim }}>{sub}</p>}
+  <div style={{ marginBottom: 24 }}>
+    <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700, color: C.text, letterSpacing: -0.3 }}>{children}</h2>
+    {sub && <p style={{ margin: "5px 0 0", fontSize: 13, color: C.textDim, lineHeight: 1.5 }}>{sub}</p>}
   </div>
 );
 
 const Label = ({ children }) => (
-  <div style={{ fontSize: 11, fontWeight: 600, color: C.textDim, textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 6 }}>{children}</div>
+  <div style={{ fontSize: 11, fontWeight: 700, color: C.textDim, textTransform: "uppercase", letterSpacing: 0.9, marginBottom: 6 }}>{children}</div>
 );
 
 const Pill = ({ children, color = C.primary }) => (
-  <span style={{ display: "inline-flex", alignItems: "center", padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600, background: `${color}18`, color, border: `1px solid ${color}40` }}>{children}</span>
+  <span style={{ display: "inline-flex", alignItems: "center", padding: "4px 12px", borderRadius: 20, fontSize: 12, fontWeight: 600, background: `${color}15`, color, border: `1px solid ${color}30` }}>{children}</span>
 );
 
 const Btn = ({ onClick, disabled, variant = "primary", children, style = {} }) => {
   const s = {
     primary:   { background: C.primary, color: "#fff", border: "none" },
     secondary: { background: C.white,   color: C.text, border: `1px solid ${C.border}` },
-    accent:    { background: C.accent,  color: "#fff", border: "none" },
-    ghost:     { background: "transparent", color: C.primary, border: `1px solid ${C.primary}` },
+    accent:    { background: C.primary, color: "#fff", border: "none" },
+    ghost:     { background: "transparent", color: C.primary, border: `1px solid ${C.primary}40` },
     danger:    { background: C.red,     color: "#fff", border: "none" },
   };
   return (
-    <button onClick={onClick} disabled={disabled} style={{ ...s[variant], borderRadius: 8, padding: "9px 20px", fontSize: 13, fontWeight: 600, cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.5 : 1, display: "inline-flex", alignItems: "center", gap: 6, ...style }}>
+    <button onClick={onClick} disabled={disabled} style={{ ...s[variant], borderRadius: 8, padding: "10px 22px", fontSize: 13, fontWeight: 600, cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.5 : 1, display: "inline-flex", alignItems: "center", gap: 6, ...style }}>
       {children}
     </button>
   );
 };
 
-const StatCard = ({ label, value, sub, color, icon }) => (
-  <Card style={{ padding: 18 }}>
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-      <div>
-        <Label>{label}</Label>
-        <div style={{ fontSize: 20, fontWeight: 700, color: color || C.text }}>{value}</div>
-        {sub && <div style={{ fontSize: 12, color: C.textDim, marginTop: 3 }}>{sub}</div>}
+const STAT_PASTELS = [C.pastelGreen, C.pastelBlue, C.pastelAmber, C.pastelPurple];
+let _statCardIdx = 0;
+const StatCard = ({ label, value, sub, color, Icon: IconComp, icon }) => {
+  const bg = STAT_PASTELS[_statCardIdx++ % STAT_PASTELS.length];
+  return (
+    <Card style={{ padding: 20, background: bg, border: `1px solid ${C.border}` }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+        <div>
+          <Label>{label}</Label>
+          <div style={{ fontSize: 22, fontWeight: 700, color: color || C.text, letterSpacing: -0.5 }}>{value}</div>
+          {sub && <div style={{ fontSize: 12, color: C.textMid, marginTop: 4 }}>{sub}</div>}
+        </div>
+        {IconComp && <div style={{ width:36, height:36, borderRadius:10, background:C.white, display:"flex", alignItems:"center", justifyContent:"center", boxShadow:"0 1px 3px rgba(0,0,0,0.08)" }}><IconComp size={18} color={color || C.primary} /></div>}
       </div>
-      {icon && <div style={{ fontSize: 22, opacity: 0.7 }}>{icon}</div>}
-    </div>
-  </Card>
-);
+    </Card>
+  );
+};
 
 const FeasDot = ({ label }) => {
   const color = label === "High" ? C.primary : label === "Medium" ? C.amber : C.red;
@@ -269,9 +275,11 @@ const InputField = ({ label, value, onChange, type = "text", options, style = {}
   </div>
 );
 
-const EmptyState = ({ icon, message, action, actionLabel }) => (
+const EmptyState = ({ icon, Icon: IconComp, message, action, actionLabel }) => (
   <div style={{ textAlign: "center", padding: 80, color: C.textDim }}>
-    <div style={{ fontSize: 40, marginBottom: 12 }}>{icon}</div>
+    <div style={{ display:"flex", justifyContent:"center", marginBottom: 12, opacity:0.4 }}>
+      {IconComp ? <IconComp size={44} /> : <span style={{ fontSize: 40 }}>{icon}</span>}
+    </div>
     <div style={{ fontSize: 15, marginBottom: 20 }}>{message}</div>
     {action && <Btn onClick={action} variant="ghost">{actionLabel}</Btn>}
   </div>
@@ -284,7 +292,7 @@ const WarningModal = ({ warning, onProceed, onCancel }) => {
     <div style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center" }}>
       <div style={{ background: C.white, borderRadius: 16, padding: 36, maxWidth: 480, width: "90%", border: `2px solid ${C.red}`, boxShadow: "0 20px 60px rgba(220,38,38,0.25)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 20 }}>
-          <div style={{ width: 52, height: 52, borderRadius: "50%", background: `${C.red}15`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26, flexShrink: 0 }}>⚠️</div>
+          <div style={{ width: 52, height: 52, borderRadius: "50%", background: `${C.red}15`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><AlertTriangle size={26} color={C.red} /></div>
           <div>
             <div style={{ fontWeight: 800, fontSize: 18, color: C.red }}>Poor Impact Warning</div>
             <div style={{ fontSize: 13, color: C.textDim, marginTop: 2 }}>Engineer review required before proceeding</div>
@@ -301,7 +309,7 @@ const WarningModal = ({ warning, onProceed, onCancel }) => {
         </div>
         {warning.seismicNote && (
           <div style={{ background: `${C.amber}10`, border: `1px solid ${C.amber}30`, borderRadius: 8, padding: "10px 14px", marginBottom: 20, fontSize: 12, color: C.amber }}>
-            🌍 Seismic Note: {warning.seismicNote}
+            Seismic Note: {warning.seismicNote}
           </div>
         )}
         <div style={{ fontSize: 12, color: C.textDim, marginBottom: 20, fontStyle: "italic" }}>
@@ -309,7 +317,7 @@ const WarningModal = ({ warning, onProceed, onCancel }) => {
         </div>
         <div style={{ display: "flex", gap: 12 }}>
           <Btn onClick={onCancel} variant="secondary" style={{ flex: 1 }}>← Go Back</Btn>
-          <Btn onClick={onProceed} variant="danger" style={{ flex: 1 }}>⚠ Proceed Anyway</Btn>
+          <Btn onClick={onProceed} variant="danger" style={{ flex: 1 }}>Proceed Anyway</Btn>
         </div>
       </div>
     </div>
@@ -344,7 +352,7 @@ const BestCombinationCard = ({ components }) => {
         {Object.entries(comps).map(([comp, data]) => (
           <div key={comp} style={{ background: C.white, borderRadius: 10, padding: "14px 12px", border: `1px solid ${GRADE_COLOR[data.grade]}40` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-              <span style={{ fontSize: 18 }}>{COMPONENT_ICONS[comp]}</span>
+              <span style={{ display:"flex" }}>{(() => { const I = COMPONENT_ICONS[comp]; return I ? <I size={18} color={C.primary} /> : null; })()}</span>
               <span style={{ fontWeight: 900, fontSize: 20, color: GRADE_COLOR[data.grade] }}>{data.grade}</span>
             </div>
             <div style={{ fontSize: 10, fontWeight: 700, color: C.textDim, textTransform: "uppercase", letterSpacing: 0.7, marginBottom: 4 }}>{COMPONENT_LABELS[comp]}</div>
@@ -375,6 +383,8 @@ const BestCombinationCard = ({ components }) => {
 export default function App() {
   const [mode,             setMode]             = useState("newbuild"); // "newbuild" | "retrofit"
   const [activeNav,        setActiveNav]        = useState("brief");
+  const [showHome,         setShowHome]         = useState(true);   // landing page
+  const [chatOpen,         setChatOpen]         = useState(false);  // floating chat widget
   const [brief,            setBrief]            = useState("");
   const [editedParams,     setEditedParams]      = useState(null);
   const [constraints,      setConstraints]       = useState({ max_budget: "", max_duration: "", min_sustainability: "" });
@@ -1135,15 +1145,134 @@ export default function App() {
   };
 
   return (
-    <div style={{ display: "flex", minHeight: "100vh", fontFamily: "'DM Sans','Segoe UI',sans-serif", background: C.bg, color: C.text }}>
-      <style>{`@keyframes pulse { 0%,100%{opacity:0.3} 50%{opacity:1} }`}</style>
+    <div style={{ display: "flex", minHeight: "100vh", fontFamily: "'Plus Jakarta Sans','DM Sans','Segoe UI',sans-serif", background: C.bg, color: C.text }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+        @keyframes pulse { 0%,100%{opacity:0.3} 50%{opacity:1} }
+        @keyframes slideUp { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
+        * { font-family: 'Plus Jakarta Sans', 'DM Sans', 'Segoe UI', sans-serif; }
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: ${C.border}; border-radius: 10px; }
+      `}</style>
+
+      {/* ── Home Page ── */}
+      {showHome && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 200 }}>
+          <HomePage onStart={() => setShowHome(false)} onMode={setMode} />
+        </div>
+      )}
+
+      {/* ── Floating Chat Widget ── */}
+      {!showHome && (
+        <>
+          {/* Chat bubble button */}
+          <button
+            onClick={() => setChatOpen(o => !o)}
+            style={{
+              position: "fixed", bottom: 24, right: 24, zIndex: 300,
+              width: 52, height: 52, borderRadius: "50%", border: "none",
+              background: C.primary, color: "#fff", cursor: "pointer",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              boxShadow: "0 4px 20px rgba(13,158,115,0.45)",
+              transition: "transform 0.2s, box-shadow 0.2s",
+            }}
+            title="AI Assistant"
+          >
+            {chatOpen ? <XCircle size={22} /> : <MessageSquare size={22} />}
+          </button>
+
+          {/* Chat drawer */}
+          {chatOpen && (
+            <div style={{
+              position: "fixed", bottom: 86, right: 24, zIndex: 299,
+              width: 380, height: 540, background: C.white,
+              borderRadius: 16, boxShadow: "0 8px 40px rgba(0,0,0,0.18)",
+              border: `1px solid ${C.border}`, display: "flex", flexDirection: "column",
+              overflow: "hidden", animation: "slideUp 0.2s ease",
+            }}>
+              {/* Header */}
+              <div style={{ padding: "14px 18px", borderBottom: `1px solid ${C.border}`, background: C.sidebar, display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ width: 32, height: 32, background: C.primary, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                  <BrainCircuit size={16} color="#fff" />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: "#fff" }}>AI Assistant</div>
+                  <div style={{ fontSize: 10, color: "rgba(255,255,255,0.4)" }}>CDISC Engineering · Groq Llama 3.3</div>
+                </div>
+                <button onClick={() => setChatOpen(false)} style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(255,255,255,0.4)", display: "flex", padding: 4 }}>
+                  <XCircle size={16} />
+                </button>
+              </div>
+              {/* Messages */}
+              <div style={{ flex: 1, overflowY: "auto", padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+                {chatMessages.length === 0 && (
+                  <div style={{ textAlign: "center", padding: "24px 12px", color: C.textDim }}>
+                    <BrainCircuit size={32} style={{ margin: "0 auto 10px", display: "block", opacity: 0.3 }} />
+                    <div style={{ fontSize: 13, marginBottom: 14 }}>Ask about materials, seismic risks, carbon trade-offs, or your project.</div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center" }}>
+                      {["Why AAC Blocks?", "Seismic risks?", "Best for carbon?", "PEN vs RCC?"].map(s => (
+                        <button key={s} onClick={() => setChatInput(s)}
+                          style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 20, padding: "5px 12px", fontSize: 11, color: C.textMid, cursor: "pointer" }}>
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {chatMessages.map((msg, i) => (
+                  <div key={i} style={{ display: "flex", justifyContent: msg.role === "user" ? "flex-end" : "flex-start" }}>
+                    <div style={{
+                      maxWidth: "82%", padding: "9px 13px",
+                      borderRadius: msg.role === "user" ? "12px 12px 2px 12px" : "12px 12px 12px 2px",
+                      background: msg.role === "user" ? C.primary : C.bg,
+                      color: msg.role === "user" ? "#fff" : C.text,
+                      border: msg.role === "user" ? "none" : `1px solid ${C.border}`,
+                      fontSize: 13, lineHeight: 1.65, whiteSpace: "pre-wrap",
+                    }}>
+                      {msg.content}
+                    </div>
+                  </div>
+                ))}
+                {loadingChat && (
+                  <div style={{ display: "flex", justifyContent: "flex-start" }}>
+                    <div style={{ padding: "9px 14px", borderRadius: "12px 12px 12px 2px", background: C.bg, border: `1px solid ${C.border}` }}>
+                      <span style={{ display: "inline-flex", gap: 4 }}>
+                        {[0,1,2].map(i => <span key={i} style={{ width:6, height:6, borderRadius:"50%", background:C.textDim, display:"inline-block", animation:`pulse 1.2s ${i*0.2}s infinite` }} />)}
+                      </span>
+                    </div>
+                  </div>
+                )}
+                <div ref={chatEndRef} />
+              </div>
+              {/* Input */}
+              <div style={{ padding: "10px 12px", borderTop: `1px solid ${C.border}`, display: "flex", gap: 8 }}>
+                <textarea
+                  value={chatInput}
+                  onChange={e => setChatInput(e.target.value)}
+                  onKeyDown={handleChatKey}
+                  placeholder="Ask anything... (Enter to send)"
+                  rows={2}
+                  style={{ flex: 1, padding: "8px 12px", borderRadius: 8, border: `1px solid ${C.border}`, fontSize: 13, color: C.text, background: C.white, outline: "none", resize: "none", fontFamily: "inherit", lineHeight: 1.5 }}
+                />
+                <Btn onClick={handleChat} disabled={loadingChat || !chatInput.trim()} style={{ alignSelf: "flex-end", padding: "9px 14px" }}>
+                  {loadingChat ? "..." : "Send"}
+                </Btn>
+              </div>
+            </div>
+          )}
+        </>
+      )}
 
       <WarningModal warning={warning} onProceed={handleWarningProceed} onCancel={handleWarningCancel} />
+
+      {/* ── Main App (hidden when home page is showing) ── */}
+      {!showHome && <>
 
       <aside style={{ width: 240, background: C.sidebar, display: "flex", flexDirection: "column", position: "fixed", top: 0, left: 0, bottom: 0, zIndex: 50 }}>
         <div style={{ padding: "24px 20px 16px", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
-            <div style={{ width: 34, height: 34, background: C.primary, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 17 }}>🏗</div>
+            <div style={{ width: 34, height: 34, background: C.primary, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center" }}><Leaf size={18} color="#fff" /></div>
             <div>
               <div style={{ fontWeight: 800, fontSize: 15, color: "#fff" }}>GreenBuild</div>
               <div style={{ fontSize: 10, color: "rgba(255,255,255,0.4)", letterSpacing: 1 }}>AI PLATFORM</div>
@@ -1151,7 +1280,7 @@ export default function App() {
           </div>
           {/* Mode Toggle */}
           <div style={{ display: "flex", background: "rgba(255,255,255,0.08)", borderRadius: 8, padding: 3, gap: 3 }}>
-            {[["newbuild","🏗 New Build"],["retrofit","🔧 Retrofit"]].map(([m, label]) => (
+            {[["newbuild", <><Home size={11} style={{display:"inline",marginRight:4}}/>New Build</>], ["retrofit", <><Wrench size={11} style={{display:"inline",marginRight:4}}/>Retrofit</>]].map(([m, label]) => (
               <button key={m} onClick={() => { setMode(m); setActiveNav("brief"); }} style={{ flex:1, padding:"6px 4px", borderRadius:6, border:"none", cursor:"pointer", fontSize:11, fontWeight: mode===m ? 700 : 400, background: mode===m ? C.primary : "transparent", color: mode===m ? "#fff" : "rgba(255,255,255,0.5)", transition:"all 0.15s" }}>{label}</button>
             ))}
           </div>
@@ -1160,9 +1289,10 @@ export default function App() {
           {(mode === "retrofit" ? RETROFIT_NAV : NAV).map(item => {
             const done = completedSteps[item.id];
             const active = activeNav === item.id;
+            const IconComp = item.Icon;
             return (
               <button key={item.id} onClick={() => setActiveNav(item.id)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 8, border: "none", cursor: "pointer", background: active ? C.sidebarAct : "transparent", color: active ? "#fff" : "rgba(255,255,255,0.55)", textAlign: "left", width: "100%", transition: "all 0.15s" }}>
-                <span style={{ fontSize: 14 }}>{item.icon}</span>
+                <span style={{ display:"flex", alignItems:"center", opacity: active ? 1 : 0.7 }}><IconComp size={15} /></span>
                 <span style={{ fontSize: 13, fontWeight: active ? 600 : 400, flex: 1 }}>{item.label}</span>
                 {done && <span style={{ width: 7, height: 7, borderRadius: "50%", background: C.primary, flexShrink: 0 }} />}
               </button>
@@ -1178,6 +1308,9 @@ export default function App() {
               ? <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: C.primary }}><span style={{ width: 8, height: 8, borderRadius: "50%", background: C.primary }} />Analysis Ready</div>
               : <div style={{ fontSize: 12, color: "rgba(255,255,255,0.3)" }}>No analysis yet</div>
           }
+          <button onClick={() => setShowHome(true)} style={{ marginTop: 10, width: "100%", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8, padding: "7px 12px", fontSize: 11, color: "rgba(255,255,255,0.4)", cursor: "pointer", display: "flex", alignItems: "center", gap: 6 }}>
+            <Home size={12} /> Back to Home
+          </button>
         </div>
       </aside>
 
@@ -1189,7 +1322,7 @@ export default function App() {
               const item = nav.find(n => n.id === activeNav);
               return <>
                 <div style={{ fontSize: 11, color: C.textDim, textTransform: "uppercase", letterSpacing: 1, marginBottom: 2 }}>
-                  {mode === "retrofit" ? "🔧 Retrofit" : "🏗 New Build"} · Step {item?.step} of {nav.length}
+                  {mode === "retrofit" ? "Retrofit" : "New Build"} · Step {item?.step} of {nav.length}
                 </div>
                 <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800, letterSpacing: -0.5 }}>{item?.label}</h1>
               </>;
@@ -1214,6 +1347,7 @@ export default function App() {
         {error && <div style={{ background: `${C.red}10`, border: `1px solid ${C.red}40`, borderRadius: 8, padding: "12px 16px", marginBottom: 20, fontSize: 13, color: C.red }}>{error}</div>}
         {renderPanel()}
       </main>
+      </>}
     </div>
   );
 }
@@ -1235,21 +1369,21 @@ function BriefPanel({ brief, setBrief, loading, error, onExtract }) {
         />
         <div style={{ marginTop: 16, display: "flex", alignItems: "center", gap: 12 }}>
           <Btn onClick={onExtract} disabled={loading.extract || !brief.trim()}>
-            {loading.extract ? "⏳ Extracting..." : "Extract Parameters →"}
+            {loading.extract ? "Extracting..." : "Extract Parameters →"}
           </Btn>
           {error && <span style={{ fontSize: 13, color: C.red }}>{error}</span>}
         </div>
       </Card>
       <div style={{ marginTop: 24, display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 16 }}>
         {[
-          { icon: "🤖", title: "AI Brief Extraction", desc: "LLM reads raw project text and outputs structured parameters — building type, area, soil, climate, budget." },
-          { icon: "📊", title: "CDISC ML Analysis", desc: "Random Forest model evaluates all 8 CDISC validated technologies against your project constraints." },
-          { icon: "🧩", title: "Component Intelligence", desc: "Separate recommendations for foundation, framing, walls and roofing — PEN, LSG, PCB, AAC and more." },
-        ].map(({ icon, title, desc }) => (
-          <Card key={title} style={{ padding: 18 }}>
-            <div style={{ fontSize: 26, marginBottom: 8 }}>{icon}</div>
+          { Icon: BrainCircuit, title: "AI Brief Extraction", desc: "LLM reads raw project text and outputs structured parameters — building type, area, soil, climate, budget.", bg: C.pastelGreen },
+          { Icon: BarChart2,    title: "CDISC ML Analysis",   desc: "Random Forest model evaluates all 8 CDISC validated technologies against your project constraints.", bg: C.pastelBlue },
+          { Icon: Layers,       title: "Component Intelligence", desc: "Separate recommendations for foundation, framing, walls and roofing — PEN, LSG, PCB, AAC and more.", bg: C.pastelPurple },
+        ].map(({ Icon: I, title, desc, bg }) => (
+          <Card key={title} style={{ padding: 18, background: bg, border: `1px solid ${C.border}` }}>
+            <div style={{ width:40, height:40, borderRadius:10, background:C.white, display:"flex", alignItems:"center", justifyContent:"center", marginBottom:12, boxShadow:"0 1px 4px rgba(0,0,0,0.08)" }}><I size={20} color={C.primary} /></div>
             <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>{title}</div>
-            <div style={{ fontSize: 12, color: C.textDim, lineHeight: 1.6 }}>{desc}</div>
+            <div style={{ fontSize: 12, color: C.textMid, lineHeight: 1.6 }}>{desc}</div>
           </Card>
         ))}
       </div>
@@ -1262,16 +1396,16 @@ function BriefPanel({ brief, setBrief, loading, error, onExtract }) {
 // Replaces separate ParamsPanel + CompliancePanel inputs + SiteIQ inputs
 // ─────────────────────────────────────────────────────────────────────────────
 const PARAM_TABS = [
-  { id: "basic",      label: "Basic",        icon: "🏗" },
-  { id: "soil",       label: "Site & Soil",  icon: "🪨" },
-  { id: "climate",    label: "Climate",      icon: "🌦" },
-  { id: "compliance", label: "Compliance",   icon: "📐" },
+  { id: "basic",      label: "Basic",        Icon: Home },
+  { id: "soil",       label: "Site & Soil",  Icon: Mountain },
+  { id: "climate",    label: "Climate",      Icon: CloudSun },
+  { id: "compliance", label: "Compliance",   Icon: Shield },
 ];
 
 function ParamsPanel({ editedParams, constraints, loading, updateParam, updateConstraint, onNegotiate, onNav, siteParams, updateSP, complianceInputs, updateCI, dxfResult, loadingDxf, onDxfUpload, loadingGeo, onFetchGeo }) {
   const [activeTab, setActiveTab] = useState("basic");
   const [geoLoc, setGeoLoc] = useState("");
-  if (!editedParams) return <EmptyState icon="📋" message="Extract a project brief first." action={() => onNav("brief")} actionLabel="Go to Brief →" />;
+  if (!editedParams) return <EmptyState Icon={ClipboardList} message="Extract a project brief first." action={() => onNav("brief")} actionLabel="Go to Brief →" />;
 
   // Completion dots — which tabs have all key fields filled
   const tabComplete = {
@@ -1291,13 +1425,13 @@ function ParamsPanel({ editedParams, constraints, loading, updateParam, updateCo
           <button key={tab.id} onClick={() => setActiveTab(tab.id)} style={{
             flex: 1, padding: "9px 8px", borderRadius: 7, border: "none", cursor: "pointer",
             background: activeTab === tab.id ? C.white : "transparent",
-            color: activeTab === tab.id ? C.text : C.textMid,
+            color: activeTab === tab.id ? C.primary : C.textMid,
             fontWeight: activeTab === tab.id ? 700 : 400,
             fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
             boxShadow: activeTab === tab.id ? "0 1px 4px rgba(0,0,0,0.10)" : "none",
             transition: "all 0.15s",
           }}>
-            <span>{tab.icon}</span>
+            <tab.Icon size={13} />
             <span>{tab.label}</span>
             {tabComplete[tab.id] && <span style={{ width: 6, height: 6, borderRadius: "50%", background: C.primary, display: "inline-block", marginLeft: 2 }} />}
           </button>
@@ -1330,14 +1464,14 @@ function ParamsPanel({ editedParams, constraints, loading, updateParam, updateCo
             </div>
             {editedParams.seismic_zone && editedParams.seismic_zone !== "zone_ii" && (
               <div style={{ marginTop: 12, padding: "10px 14px", borderRadius: 8, background: `${C.amber}10`, border: `1px solid ${C.amber}30`, fontSize: 12, color: C.amber }}>
-                ⚠️ {editedParams.seismic_zone === "zone_v" ? "Very high" : editedParams.seismic_zone === "zone_iv" ? "High" : "Moderate"} seismic zone — material suitability and scores will reflect seismic constraints.
+                {editedParams.seismic_zone === "zone_v" ? "Very high" : editedParams.seismic_zone === "zone_iv" ? "High" : "Moderate"} seismic zone — material suitability and scores will reflect seismic constraints.
               </div>
             )}
           </Card>
 
           {/* ── Auto-fetch soil + climate from location ── */}
           <Card style={{ border: `1px solid ${C.primary}30`, background: `${C.primary}03` }}>
-            <div style={{ fontWeight: 700, marginBottom: 4, fontSize: 12, color: C.textMid, textTransform: "uppercase", letterSpacing: 0.8 }}>🌍 Auto-fetch Site Data</div>
+            <div style={{ fontWeight: 700, marginBottom: 4, fontSize: 12, color: C.textMid, textTransform: "uppercase", letterSpacing: 0.8 }}>Auto-fetch Site Data</div>
             <div style={{ fontSize: 12, color: C.textDim, marginBottom: 12 }}>Enter a city or district — soil type, bearing capacity, rainfall, temperature, and climate zone will be fetched and auto-filled in the Soil and Climate tabs.</div>
             <div style={{ display: "flex", gap: 10, alignItems: "flex-end" }}>
               <div style={{ flex: 1 }}>
@@ -1347,17 +1481,17 @@ function ParamsPanel({ editedParams, constraints, loading, updateParam, updateCo
                   style={{ width: "100%", padding: "8px 12px", borderRadius: 8, border: `1px solid ${C.border}`, fontSize: 13, color: C.text, background: C.white, outline: "none", boxSizing: "border-box" }} />
               </div>
               <Btn onClick={() => onFetchGeo(geoLoc || editedParams.project_location)} disabled={loadingGeo || !(geoLoc || editedParams.project_location)}>
-                {loadingGeo ? "⏳ Fetching..." : "🔍 Fetch →"}
+                {loadingGeo ? "Fetching..." : "Fetch →"}
               </Btn>
             </div>
             {(siteParams.annual_rainfall || siteParams.clay_pct) && (
               <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {[
-                  siteParams.annual_rainfall && `🌧 ${siteParams.annual_rainfall}mm/yr`,
-                  siteParams.avg_temp && `🌡 ${siteParams.avg_temp}°C`,
-                  editedParams.climate_zone && `🌤 ${editedParams.climate_zone.replace("_"," ")}`,
-                  siteParams.clay_pct && `🪨 Clay ${siteParams.clay_pct}%`,
-                  siteParams.bearing_capacity && `⚖ BC ${siteParams.bearing_capacity} kN/m²`,
+                  siteParams.annual_rainfall && `${siteParams.annual_rainfall}mm rain`,
+                  siteParams.avg_temp && `${siteParams.avg_temp}°C avg`,
+                  editedParams.climate_zone && `${editedParams.climate_zone.replace("_"," ")}`,
+                  siteParams.clay_pct && `Clay ${siteParams.clay_pct}%`,
+                  siteParams.bearing_capacity && `BC ${siteParams.bearing_capacity} kN/m²`,
                 ].filter(Boolean).map(t => (
                   <span key={t} style={{ fontSize: 11, fontWeight: 600, color: C.primary, background: `${C.primary}12`, padding: "3px 10px", borderRadius: 20 }}>{t}</span>
                 ))}
@@ -1367,28 +1501,28 @@ function ParamsPanel({ editedParams, constraints, loading, updateParam, updateCo
 
           {/* ── DXF Upload ── */}
           <Card style={{ border: `1px solid ${C.accent}30`, background: `${C.accent}03` }}>
-            <div style={{ fontWeight: 700, marginBottom: 4, fontSize: 12, color: C.textMid, textTransform: "uppercase", letterSpacing: 0.8 }}>📐 DXF Building Plan</div>
+            <div style={{ fontWeight: 700, marginBottom: 4, fontSize: 12, color: C.textMid, textTransform: "uppercase", letterSpacing: 0.8 }}>DXF Building Plan</div>
             <div style={{ fontSize: 12, color: C.textDim, marginBottom: 12 }}>Upload your AutoCAD DXF file — floor area will be auto-filled and building geometry extracted for energy analysis in Site & Compliance.</div>
             <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
               <label style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "9px 18px", borderRadius: 8, background: loadingDxf ? C.border : C.accent, color: C.white, fontSize: 12, fontWeight: 700, cursor: loadingDxf ? "default" : "pointer", transition: "all 0.15s" }}>
-                {loadingDxf ? "⏳ Analysing..." : "📂 Upload DXF"}
+                {loadingDxf ? "Analysing..." : "Upload DXF"}
                 <input type="file" accept=".dxf" style={{ display: "none" }}
                   onChange={e => e.target.files?.[0] && onDxfUpload(e.target.files[0])} disabled={loadingDxf} />
               </label>
               {dxfResult && !dxfResult.error && (
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {[
-                    `📐 ${dxfResult.geometry.floor_area_m2}m² floor area`,
-                    `🚪 ${dxfResult.openings.doors.length} doors`,
-                    `🪟 ${dxfResult.openings.windows.length} windows`,
+                    `${dxfResult.geometry.floor_area_m2}m² floor area`,
+                    `${dxfResult.openings.doors.length} doors`,
+                    `${dxfResult.openings.windows.length} windows`,
                     `WWR ${dxfResult.openings.wwr_pct}%`,
                   ].map(t => (
                     <span key={t} style={{ fontSize: 11, fontWeight: 600, color: C.accent, background: `${C.accent}12`, padding: "3px 10px", borderRadius: 20 }}>{t}</span>
                   ))}
-                  <span style={{ fontSize: 11, color: C.primary, fontWeight: 600 }}>✓ Full analysis in Site & Compliance →</span>
+                  <span style={{ fontSize: 11, color: C.primary, fontWeight: 600 }}>Full analysis in Site & Compliance →</span>
                 </div>
               )}
-              {dxfResult?.error && <span style={{ fontSize: 12, color: C.red }}>⚠ {dxfResult.error}</span>}
+              {dxfResult?.error && <span style={{ fontSize: 12, color: C.red }}>{dxfResult.error}</span>}
               {!dxfResult && !loadingDxf && <span style={{ fontSize: 12, color: C.textDim }}>Accepts .dxf (AutoCAD export)</span>}
             </div>
           </Card>
@@ -1467,9 +1601,9 @@ function ParamsPanel({ editedParams, constraints, loading, updateParam, updateCo
                   border:`1px solid ${editedParams.climate_zone === z.zone ? C.primary : C.border}`,
                   fontSize:11
                 }}>
-                  <div style={{ fontWeight:700, color: editedParams.climate_zone === z.zone ? C.primary : C.text, marginBottom:4 }}>{z.label} {editedParams.climate_zone === z.zone && "✓"}</div>
-                  <div style={{ color:C.primary, marginBottom:3 }}>✅ {z.recs}</div>
-                  {z.avoid !== "—" && <div style={{ color:C.red }}>⚠ Avoid: {z.avoid}</div>}
+                  <div style={{ fontWeight:700, color: editedParams.climate_zone === z.zone ? C.primary : C.text, marginBottom:4 }}>{z.label} {editedParams.climate_zone === z.zone }</div>
+                  <div style={{ color:C.primary, marginBottom:3 }}>{z.recs}</div>
+                  {z.avoid !== "—" && <div style={{ color:C.red }}>Avoid: {z.avoid}</div>}
                 </div>
               ))}
             </div>
@@ -1515,7 +1649,12 @@ function ParamsPanel({ editedParams, constraints, loading, updateParam, updateCo
           {loading.negotiate ? "⏳ Running Analysis..." : "▶ Run Material Analysis →"}
         </Btn>
         <div style={{ fontSize: 12, color: C.textDim }}>
-          {tabComplete.basic ? "✅ Basic" : "○ Basic"} · {tabComplete.soil ? "✅ Site & Soil" : "○ Site & Soil"} · {tabComplete.climate ? "✅ Climate" : "○ Climate"} · {tabComplete.compliance ? "✅ Compliance dims" : "○ Compliance dims"}
+          {["basic","soil","climate","compliance"].map(t => (
+            <span key={t} style={{ display:"inline-flex", alignItems:"center", gap:4, marginRight:12, fontSize:11, color: tabComplete[t] ? C.primary : C.textDim }}>
+              {tabComplete[t] ? <CheckCircle2 size={11} /> : <span style={{ width:8, height:8, borderRadius:"50%", border:`1.5px solid ${C.border}`, display:"inline-block" }}/>}
+              {PARAM_TABS.find(p=>p.id===t)?.label}
+            </span>
+          ))}
         </div>
       </div>
     </div>
@@ -1524,7 +1663,7 @@ function ParamsPanel({ editedParams, constraints, loading, updateParam, updateCo
 
 // Analysis panel — merges ML options with hardcoded new materials, highlights climate/soil recommendations
 function AnalysisPanel({ options, bestOption, onNav, editedParams }) {
-  if (!options) return <EmptyState icon="📊" message="No analysis yet." action={() => onNav("params")} actionLabel="Go to Parameters →" />;
+  if (!options) return <EmptyState Icon={BarChart2} message="No analysis yet." action={() => onNav("params")} actionLabel="Go to Parameters →" />;
 
   // Climate and soil based material highlights
   const CLIMATE_FAVOURED = {
@@ -1556,7 +1695,7 @@ function AnalysisPanel({ options, bestOption, onNav, editedParams }) {
         material: key,
         component: matInfo?.component || "general",
         ...data,
-        cost: Math.round((baseOption.cost || 500000) * data.cost_factor),
+        cost: Math.round((data.cost_per_m2 || (baseOption.cost / (editedParams?.area || 1000)) * data.cost_factor) * (editedParams?.area || baseOption.area || 1000)),
         within_budget: true,
         hardcoded: true,
       };
@@ -1597,12 +1736,12 @@ function AnalysisPanel({ options, bestOption, onNav, editedParams }) {
 
   return (
     <div>
-      <SectionTitle sub="ML predictions + hardcoded estimates for all CDISC technologies, grouped by building component. 🌤 = climate-favoured  🌱 = soil-favoured">Material Analysis</SectionTitle>
+      <SectionTitle sub="ML predictions + hardcoded estimates for all CDISC technologies, grouped by building component.  = climate-favoured  soil-favoured">Material Analysis</SectionTitle>
 
       {(climate || soil) && (
         <div style={{ background: `${C.accent}08`, border: `1px solid ${C.accent}25`, borderRadius: 8, padding: "10px 16px", marginBottom: 16, fontSize: 12, color: C.accent, display: "flex", gap: 16 }}>
-          {climate && <span>🌤 <strong>{climate.replace("_"," ")}</strong> — climate-favoured materials highlighted</span>}
-          {soil    && <span>🌱 <strong>{soil}</strong> soil — soil-compatible materials highlighted</span>}
+          {climate && <span><strong>{climate.replace("_"," ")}</strong> — climate-favoured materials highlighted</span>}
+          {soil    && <span><strong>{soil}</strong> soil — soil-compatible materials highlighted</span>}
         </div>
       )}
 
@@ -1611,7 +1750,7 @@ function AnalysisPanel({ options, bestOption, onNav, editedParams }) {
         {compBests.map(best => (
           <Card key={best.component} style={{ padding: 16, border: `1px solid ${GRADE_COLOR[best.grade]}30`, background: favouredKeys.has(best.material) ? `${C.primary}05` : C.white }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
-              <div style={{ fontSize: 18 }}>{COMPONENT_ICONS[best.component]}</div>
+              <div style={{ display:"flex" }}>{(() => { const I = COMPONENT_ICONS[best.component]; return I ? <I size={18} color={C.primary} /> : null; })()}</div>
               <span style={{ fontWeight: 900, fontSize: 22, color: GRADE_COLOR[best.grade] }}>{best.grade}</span>
             </div>
             <div style={{ fontSize: 10, fontWeight: 700, color: C.textDim, textTransform: "uppercase", letterSpacing: 0.7, marginBottom: 2 }}>{COMPONENT_LABELS[best.component]}</div>
@@ -1619,7 +1758,7 @@ function AnalysisPanel({ options, bestOption, onNav, editedParams }) {
             <div style={{ fontSize: 12, fontWeight: 700, color: C.text, lineHeight: 1.3, marginBottom: 6 }}>{best.full_name?.split("—")[0]?.trim()}</div>
             <div style={{ fontSize: 11, color: C.textMid }}>Score: <strong style={{ color: GRADE_COLOR[best.grade] }}>{best.sustainability_score.toFixed(1)}</strong></div>
             <div style={{ fontSize: 11, color: C.primary, fontWeight: 600 }}>{best.carbon_saving_pct}</div>
-            {favouredKeys.has(best.material) && <div style={{ marginTop: 6, fontSize: 10, color: C.accent, fontWeight: 700 }}>🌤 Climate/Soil recommended</div>}
+            {favouredKeys.has(best.material) && <div style={{ marginTop: 6, fontSize: 10, color: C.accent, fontWeight: 700 }}>Climate/Soil recommended</div>}
           </Card>
         ))}
       </div>
@@ -1627,7 +1766,7 @@ function AnalysisPanel({ options, bestOption, onNav, editedParams }) {
       {Object.entries(byComp).map(([comp, mats]) => (
         <Card key={comp} style={{ marginBottom: 16 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
-            <span style={{ fontSize: 18 }}>{COMPONENT_ICONS[comp] || "🔧"}</span>
+            <span style={{ fontSize: 18 }}>{null}</span>
             <div>
               <div style={{ fontWeight: 700, fontSize: 14 }}>{COMPONENT_LABELS[comp] || comp.toUpperCase()}</div>
               <div style={{ fontSize: 11, color: C.textDim }}>{mats.length} option{mats.length > 1 ? "s" : ""} evaluated</div>
@@ -1652,7 +1791,7 @@ function AnalysisPanel({ options, bestOption, onNav, editedParams }) {
                       <div style={{ display: "flex", gap: 4, marginTop: 3, flexWrap: "wrap" }}>
                         {!o.is_cdisc && <span style={{ fontSize: 9, color: C.amber, fontWeight: 600, background: `${C.amber}15`, padding: "1px 5px", borderRadius: 3 }}>Baseline</span>}
                         {o.hardcoded  && <span style={{ fontSize: 9, color: C.accent, fontWeight: 600, background: `${C.accent}15`, padding: "1px 5px", borderRadius: 3 }}>Est.</span>}
-                        {isFavoured   && <span style={{ fontSize: 9, color: C.primary, fontWeight: 600, background: `${C.primary}15`, padding: "1px 5px", borderRadius: 3 }}>🌤 Recommended</span>}
+                        {isFavoured   && <span style={{ fontSize: 9, color: C.primary, fontWeight: 600, background: `${C.primary}15`, padding: "1px 5px", borderRadius: 3 }}>Recommended</span>}
                       </div>
                     </td>
                     <td style={{ textAlign: "center", padding: "10px", fontSize: 11 }}>₹{Math.round(o.cost).toLocaleString()}</td>
@@ -1686,14 +1825,25 @@ function AnalysisPanel({ options, bestOption, onNav, editedParams }) {
           </ResponsiveContainer>
         </Card>
         <Card>
-          <SectionTitle sub="Estimated cost by technology">Cost Comparison</SectionTitle>
+          <SectionTitle sub="Estimated cost per m² by technology">Cost Comparison (₹/m²)</SectionTitle>
           <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={options.map(o => ({ name: o.full_name?.split("—")[0]?.trim().split(" ").slice(0, 2).join(" ") || o.material, value: Math.round(o.cost / 1000) }))} margin={{ top: 0, right: 10, left: 0, bottom: 30 }}>
+            <BarChart data={allOptions.map(o => {
+              // Use explicit cost_per_m2 first, then lookup table, then derive from absolute cost
+              const MAT_C = {
+                pen_foundation:1100, rammed_earth_found:850, stone_rubble_found:750, conventional_rcc:1400,
+                lsg_frames:950, bamboo_frame:680, timber_frame:1100, conventional_frame:1500,
+                pcb_walls:780, aac_blocks:850, fly_ash_bricks:700, cseb_blocks:620, hempcrete:920,
+                stabilised_mud:520, conventional_brick:1350,
+                ferrocement:850, bamboo_roof:620, clay_tiles:900, conventional_roof:1600,
+              };
+              const cpm2 = o.cost_per_m2 || MAT_C[o.material] || Math.round(o.cost / (editedParams?.area || 1000));
+              return { name: o.full_name?.split("—")[0]?.trim().split(" ").slice(0,2).join(" ") || o.material, value: cpm2 };
+            })} margin={{ top: 0, right: 10, left: 0, bottom: 30 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={C.border} vertical={false} />
               <XAxis dataKey="name" tick={{ fontSize: 8, fill: C.textDim }} angle={-20} textAnchor="end" interval={0} />
-              <YAxis tick={{ fontSize: 10, fill: C.textDim }} />
-              <Tooltip contentStyle={{ background: C.white, border: `1px solid ${C.border}`, fontSize: 12 }} formatter={v => [`₹${v}K`, "Cost"]} />
-              <Bar dataKey="value" radius={[4, 4, 0, 0]}>{options.map((o, i) => <Cell key={o.material} fill={MAT_COLORS[i % MAT_COLORS.length]} />)}</Bar>
+              <YAxis tick={{ fontSize: 10, fill: C.textDim }} domain={[0, "auto"]} />
+              <Tooltip contentStyle={{ background: C.white, border: `1px solid ${C.border}`, fontSize: 12 }} formatter={v => [`₹${v}/m²`, "Cost per m²"]} />
+              <Bar dataKey="value" radius={[4, 4, 0, 0]}>{allOptions.map((o, i) => <Cell key={o.material} fill={MAT_COLORS[i % MAT_COLORS.length]} />)}</Bar>
             </BarChart>
           </ResponsiveContainer>
         </Card>
@@ -1703,34 +1853,33 @@ function AnalysisPanel({ options, bestOption, onNav, editedParams }) {
 }
 
 function ComponentsPanel({ options, components, loadingComp, expandedComp, setExpandedComp, onComponents, onNav, supplierResult, loadingSuppliers, onSuppliers }) {
-  if (!options) return <EmptyState icon="🧩" message="Run the material analysis first." action={() => onNav("params")} actionLabel="Go to Parameters →" />;
+  if (!options) return <EmptyState Icon={Layers} message="Run the material analysis first." action={() => onNav("params")} actionLabel="Go to Parameters →" />;
   return (
     <div>
       <SectionTitle sub="Component-level CDISC technology recommendations for each part of the building.">Component Analysis</SectionTitle>
       <BestCombinationCard components={components} />
       {!components ? (
         <Card style={{ textAlign: "center", padding: 48 }}>
-          <div style={{ fontSize: 36, marginBottom: 12 }}>🧩</div>
+          <div style={{ display:"flex", justifyContent:"center", marginBottom:12 }}><Layers size={36} color={C.textDim} /></div>
           <div style={{ fontSize: 14, color: C.textDim, marginBottom: 20 }}>Analyse each structural component separately with CDISC alternatives and conventional baselines.</div>
-          <Btn onClick={onComponents} disabled={loadingComp}>{loadingComp ? "⏳ Analysing..." : "Run Component Analysis →"}</Btn>
+          <Btn onClick={onComponents} disabled={loadingComp}>{loadingComp ? "Analysing..." : "Run Component Analysis →"}</Btn>
         </Card>
       ) : (
         <div>
           <Card style={{ marginBottom: 20, background: `${C.primary}06`, border: `1px solid ${C.primary}30` }}>
             <Label>System Integration Summary</Label>
-            <p style={{ margin: "6px 0 10px", fontSize: 14, color: C.textMid, lineHeight: 1.8 }}>{components.narrative}</p>
-            <span style={{ fontSize: 12, color: C.textDim }}>Total Estimated System Cost: <strong>₹{Math.round(components.total_estimated_cost).toLocaleString()}</strong></span>
+            <span style={{ fontSize: 13, color: C.textMid }}>Total Estimated System Cost: <strong>₹{Math.round(components.total_estimated_cost).toLocaleString()}</strong></span>
           </Card>
 
           {/* Supplier mini-summary */}
           <Card style={{ marginBottom: 20, border: `1px solid ${C.accent}30`, background: `${C.accent}04` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
               <div>
-                <div style={{ fontWeight: 700, fontSize: 13, color: C.text }}>🏪 Where to Source These Materials</div>
+                <div style={{ fontWeight: 700, fontSize: 13, color: C.text }}>Where to Source These Materials</div>
                 <div style={{ fontSize: 11, color: C.textDim, marginTop: 2 }}>Top supplier for each recommended material — sorted by proximity and transport carbon</div>
               </div>
               <Btn onClick={() => onSuppliers()} disabled={loadingSuppliers} variant="ghost" style={{ fontSize: 11, padding: "6px 14px" }}>
-                {loadingSuppliers ? "⏳" : supplierResult ? "🔄 Refresh" : "Find Suppliers →"}
+                {loadingSuppliers ? "⏳" : supplierResult ? "Refresh" : "Find Suppliers →"}
               </Btn>
             </div>
             {!supplierResult ? (
@@ -1761,7 +1910,7 @@ function ComponentsPanel({ options, components, loadingComp, expandedComp, setEx
               <Card key={comp} style={{ padding: 0, overflow: "hidden" }}>
                 <div style={{ background: `${C.primary}10`, padding: "14px 18px", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <span style={{ fontSize: 20 }}>{COMPONENT_ICONS[comp]}</span>
+                    <span style={{ display:"flex" }}>{(() => { const I = COMPONENT_ICONS[comp]; return I ? <I size={20} color={C.primary} /> : null; })()}</span>
                     <div>
                       <div style={{ fontSize: 10, fontWeight: 600, color: C.textDim, textTransform: "uppercase", letterSpacing: 0.8 }}>{COMPONENT_LABELS[comp]}</div>
                       <div style={{ fontWeight: 700, fontSize: 13 }}>{data.full_name?.split("—")[0]?.trim()}</div>
@@ -1811,7 +1960,7 @@ function ComponentsPanel({ options, components, loadingComp, expandedComp, setEx
                           {data.unsuitable_options.map(u => (
                             <div key={u.material} style={{ padding: "8px 10px", background: `${C.red}06`, border: `1px solid ${C.red}20`, borderRadius: 6, fontSize: 12 }}>
                               <div style={{ fontWeight: 600, color: C.red }}>{u.full_name?.split("—")[0]?.trim()}</div>
-                              <div style={{ color: C.textDim, fontSize: 11, marginTop: 2 }}>⚠ {u.limitation}</div>
+                              <div style={{ color: C.textDim, fontSize: 11, marginTop: 2 }}>{u.limitation}</div>
                             </div>
                           ))}
                         </div>
@@ -1840,7 +1989,7 @@ function ReasoningPanel({ reasoning, loading }) {
       </SectionTitle>
       {!reasoning ? (
         <Card style={{ textAlign: "center", padding: 60, color: C.textDim }}>
-          <div style={{ fontSize: 32, marginBottom: 12 }}>🧠</div>
+          <div style={{ display:"flex", justifyContent:"center", marginBottom:12 }}><BrainCircuit size={32} color={C.primary} /></div>
           {loading.reasoning ? "AI is generating engineering justifications..." : "Run the analysis first to see reasoning."}
         </Card>
       ) : (
@@ -1848,7 +1997,7 @@ function ReasoningPanel({ reasoning, loading }) {
           {Object.entries(reasoning).map(([comp, data]) => (
             <Card key={comp} style={{ padding: 0, overflow: "hidden" }}>
               <div style={{ background: `${C.accent}08`, padding: "12px 20px", borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{ fontSize: 18 }}>{COMPONENT_ICONS[comp] || "🔧"}</span>
+                <span style={{ fontSize: 18 }}>{null}</span>
                 <div style={{ fontWeight: 700, fontSize: 14, color: C.accent }}>{COMPONENT_LABELS[comp] || comp.toUpperCase()}</div>
               </div>
               <div style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12 }}>
@@ -1863,8 +2012,8 @@ function ReasoningPanel({ reasoning, loading }) {
                       {(data.recommended.reasons || []).map((r, i) => <li key={i}>{r}</li>)}
                     </ul>
                     {data.recommended.risk
-                      ? <div style={{ background: `${C.amber}12`, border: `1px solid ${C.amber}40`, borderRadius: 8, padding: "8px 12px", fontSize: 12, color: C.amber }}>⚠ Risk: {data.recommended.risk}</div>
-                      : <div style={{ background: `${C.primary}10`, border: `1px solid ${C.primary}30`, borderRadius: 8, padding: "8px 12px", fontSize: 12, color: C.primary }}>✓ No significant risks identified</div>}
+                      ? <div style={{ background: `${C.amber}12`, border: `1px solid ${C.amber}40`, borderRadius: 8, padding: "8px 12px", fontSize: 12, color: C.amber }}>Risk: {data.recommended.risk}</div>
+                      : <div style={{ background: `${C.primary}10`, border: `1px solid ${C.primary}30`, borderRadius: 8, padding: "8px 12px", fontSize: 12, color: C.primary }}>No significant risks identified</div>}
                   </div>
                 )}
                 {data.alternatives?.length > 0 && (
@@ -1891,7 +2040,7 @@ function ReasoningPanel({ reasoning, loading }) {
 }
 
 function ContextPanel({ localContext, onNav, editedParams, siteParams, onRefresh }) {
-  if (!localContext) return <EmptyState icon="🌍" message="Extract a brief first to load local context." action={() => onNav("brief")} actionLabel="Go to Brief →" />;
+  if (!localContext) return <EmptyState Icon={Globe} message="Extract a brief first to load local context." action={() => onNav("brief")} actionLabel="Go to Brief →" />;
 
   // Show which site data was available when context was generated
   const hasSiteData = siteParams && (siteParams.annual_rainfall || siteParams.avg_temp || siteParams.bearing_capacity);
@@ -1904,11 +2053,11 @@ function ContextPanel({ localContext, onNav, editedParams, siteParams, onRefresh
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, padding: "10px 16px", borderRadius: 8, background: hasSiteData ? `${C.primary}08` : `${C.amber}08`, border: `1px solid ${hasSiteData ? C.primary : C.amber}30` }}>
         <div style={{ fontSize: 12, color: hasSiteData ? C.primary : C.amber }}>
           {hasSiteData
-            ? `✅ Using site data: ${[siteParams.annual_rainfall && `${siteParams.annual_rainfall}mm rainfall`, siteParams.avg_temp && `${siteParams.avg_temp}°C`, siteParams.bearing_capacity && `BC ${siteParams.bearing_capacity}kN/m²`].filter(Boolean).join(" · ")}`
+            ? `Using site data: ${[siteParams.annual_rainfall && `${siteParams.annual_rainfall}mm rainfall`, siteParams.avg_temp && `${siteParams.avg_temp}°C`, siteParams.bearing_capacity && `BC ${siteParams.bearing_capacity}kN/m²`].filter(Boolean).join(" · ")}`
             : "⚠ No site measurements entered — advisory uses climate zone defaults. Add rainfall/temp in Project Details → Climate tab, then refresh."}
         </div>
         <button onClick={onRefresh} style={{ padding: "6px 14px", borderRadius: 6, border: `1px solid ${C.primary}`, background: "transparent", color: C.primary, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
-          🔄 Refresh with current data
+          Refresh with current data
         </button>
       </div>
 
@@ -1992,7 +2141,7 @@ function SupplierCard({ supplier, materialName }) {
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
           {supplier.ai_generated && <span style={{ fontSize: 9, fontWeight: 700, color: C.accent, background: `${C.accent}15`, padding: "2px 7px", borderRadius: 4 }}>AI Est.</span>}
-          {supplier.verified && <span style={{ fontSize: 9, fontWeight: 700, color: C.primary, background: `${C.primary}15`, padding: "2px 7px", borderRadius: 4 }}>✓ Verified</span>}
+          {supplier.verified && <span style={{ fontSize: 9, fontWeight: 700, color: C.primary, background: `${C.primary}15`, padding: "2px 7px", borderRadius: 4 }}>Verified</span>}
         </div>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
@@ -2012,7 +2161,7 @@ function SupplierCard({ supplier, materialName }) {
         </div>
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <span style={{ fontSize: 11, color: C.textMid }}>📞 {supplier.contact}</span>
+        <span style={{ fontSize: 11, color: C.textMid }}>{supplier.contact}</span>
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <div style={{ fontSize: 9, color: C.textDim }}>Score</div>
           <div style={{ fontWeight: 700, fontSize: 12, color: supplier.composite_score > 70 ? C.primary : supplier.composite_score > 40 ? C.amber : C.red }}>{supplier.composite_score}</div>
@@ -2025,7 +2174,7 @@ function SupplierCard({ supplier, materialName }) {
 function SupplierPanel({ components, supplierResult, loadingSuppliers, onSuppliers, supplierLocation, setSupplierLocation, onNav, editedParams }) {
   const [localLoc, setLocalLoc] = useState(supplierLocation || editedParams?.location || "");
 
-  if (!components) return <EmptyState icon="🏪" message="Run Component Analysis first to identify recommended materials." action={() => onNav("components")} actionLabel="Go to Components →" />;
+  if (!components) return <EmptyState Icon={Truck} message="Run Component Analysis first to identify recommended materials." action={() => onNav("components")} actionLabel="Go to Components →" />;
 
   const handleSearch = () => {
     if (localLoc.trim()) {
@@ -2047,12 +2196,12 @@ function SupplierPanel({ components, supplierResult, loadingSuppliers, onSupplie
             <InputField label="City / District / State" value={localLoc} onChange={setLocalLoc} />
           </div>
           <Btn onClick={handleSearch} disabled={loadingSuppliers || !localLoc.trim()}>
-            {loadingSuppliers ? "⏳ Searching..." : "🔍 Find Suppliers →"}
+            {loadingSuppliers ? "⏳ Searching..." : "Find Suppliers →"}
           </Btn>
         </div>
         {supplierResult && (
           <div style={{ marginTop: 10, fontSize: 12, color: C.primary }}>
-            ✅ Showing suppliers for <strong>{supplierResult.location}</strong> — detected as <strong>{supplierResult.project_state?.replace("_"," ").replace(/\b\w/g,c=>c.toUpperCase())}</strong>
+            Showing suppliers for <strong>{supplierResult.location}</strong> — detected as <strong>{supplierResult.project_state?.replace("_"," ").replace(/\b\w/g,c=>c.toUpperCase())}</strong>
           </div>
         )}
       </Card>
@@ -2075,7 +2224,7 @@ function SupplierPanel({ components, supplierResult, loadingSuppliers, onSupplie
       {/* Supplier results */}
       {!supplierResult && !loadingSuppliers && (
         <Card style={{ textAlign: "center", padding: 60 }}>
-          <div style={{ fontSize: 40, marginBottom: 12 }}>🏪</div>
+          <div style={{ display:"flex", justifyContent:"center", marginBottom:12 }}><Truck size={40} color={C.textDim} /></div>
           <div style={{ fontSize: 14, color: C.textDim }}>Enter your location above and click Find Suppliers to see the closest sources for your recommended CDISC materials.</div>
         </Card>
       )}
@@ -2099,7 +2248,7 @@ function SupplierPanel({ components, supplierResult, loadingSuppliers, onSupplie
 
       <Card style={{ background: `${C.amber}06`, border: `1px solid ${C.amber}25`, marginTop: 8 }}>
         <div style={{ fontSize: 12, color: C.textMid, lineHeight: 1.7 }}>
-          <strong style={{ color: C.amber }}>⚠ Disclaimer:</strong> Verified suppliers are from our South India seed database. AI Estimated entries are generated by Groq AI and should be independently verified before procurement. Prices are indicative ranges — contact suppliers directly for project-specific quotes. Transport carbon is estimated based on road distance and material weight.
+          <strong style={{ color: C.amber }}>Disclaimer:</strong> Verified suppliers are from our South India seed database. AI Estimated entries are generated by Groq AI and should be independently verified before procurement. Prices are indicative ranges — contact suppliers directly for project-specific quotes. Transport carbon is estimated based on road distance and material weight.
         </div>
       </Card>
     </div>
@@ -2111,16 +2260,16 @@ function SupplierPanel({ components, supplierResult, loadingSuppliers, onSupplie
 // Tabs: Soil | Climate | Workforce | Compliance | DXF Results
 // ─────────────────────────────────────────────────────────────────────────────
 const SITE_TABS = [
-  { id: "soil",       label: "Soil Analysis",  icon: "🪨" },
-  { id: "climate",    label: "Climate",        icon: "🌦" },
-  { id: "workforce",  label: "Workforce",      icon: "👷" },
-  { id: "compliance", label: "Compliance",     icon: "📐" },
-  { id: "dxf",        label: "DXF Analysis",   icon: "📐" },
+  { id: "soil",       label: "Soil Analysis",  Icon: Mountain },
+  { id: "climate",    label: "Climate",        Icon: CloudSun },
+  { id: "workforce",  label: "Workforce",      Icon: HardHat },
+  { id: "compliance", label: "Compliance",     Icon: Shield },
+  { id: "dxf",        label: "DXF Analysis",   Icon: FolderOpen },
 ];
 
 function SiteAnalysisPanel({ editedParams, options, siteParams, updateSP, onNav, complianceInputs, updateCI, complianceResult, loadingCompliance, onCompliance, dxfResult }) {
   const [activeTab, setActiveTab] = useState("soil");
-  if (!editedParams) return <EmptyState icon="🌱" message="Extract a project brief first." action={() => onNav("brief")} actionLabel="Go to Brief →" />;
+  if (!editedParams) return <EmptyState Icon={MapPin} message="Extract a project brief first." action={() => onNav("brief")} actionLabel="Go to Brief →" />;
 
   const tabs = SITE_TABS; // always show all 5 tabs including DXF
 
@@ -2134,12 +2283,12 @@ function SiteAnalysisPanel({ editedParams, options, siteParams, updateSP, onNav,
           <button key={tab.id} onClick={() => setActiveTab(tab.id)} style={{
             flex: 1, padding: "9px 8px", borderRadius: 7, border: "none", cursor: "pointer",
             background: activeTab === tab.id ? C.white : "transparent",
-            color: activeTab === tab.id ? C.text : C.textMid,
+            color: activeTab === tab.id ? C.primary : C.textMid,
             fontWeight: activeTab === tab.id ? 700 : 400,
             fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
             boxShadow: activeTab === tab.id ? "0 1px 4px rgba(0,0,0,0.10)" : "none",
           }}>
-            <span>{tab.icon}</span><span>{tab.label}</span>
+            <tab.Icon size={13} /><span>{tab.label}</span>
           </button>
         ))}
       </div>
@@ -2160,7 +2309,7 @@ function SiteAnalysisPanel({ editedParams, options, siteParams, updateSP, onNav,
       {activeTab === "dxf" && (
         !dxfResult ? (
           <Card style={{ textAlign:"center", padding:48, border:`1.5px dashed ${C.accent}40`, background:`${C.accent}03` }}>
-            <div style={{ fontSize:40, marginBottom:12 }}>📐</div>
+            <div style={{ display:"flex", justifyContent:"center", marginBottom:12 }}><FolderOpen size={40} color={C.textDim} /></div>
             <div style={{ fontWeight:700, fontSize:16, marginBottom:8 }}>No DXF File Uploaded Yet</div>
             <div style={{ fontSize:13, color:C.textMid, marginBottom:20, lineHeight:1.7 }}>
               Upload your AutoCAD DXF file in <strong>Parameters → Basic tab</strong> to see floor area extraction,
@@ -2170,7 +2319,7 @@ function SiteAnalysisPanel({ editedParams, options, siteParams, updateSP, onNav,
           </Card>
         ) : dxfResult.error ? (
           <Card style={{ textAlign:"center", padding:32, border:`1px solid ${C.red}30`, background:`${C.red}05` }}>
-            <div style={{ fontSize:28, marginBottom:8 }}>⚠️</div>
+            <div style={{ display:"flex", justifyContent:"center", marginBottom:8 }}><AlertTriangle size={28} color={C.red} /></div>
             <div style={{ fontWeight:700, marginBottom:6, color:C.red }}>DXF Parse Error</div>
             <div style={{ fontSize:13, color:C.textMid }}>{dxfResult.error}</div>
           </Card>
@@ -2180,10 +2329,10 @@ function SiteAnalysisPanel({ editedParams, options, siteParams, updateSP, onNav,
               <Label>Building Geometry</Label>
               <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:10, marginTop:10 }}>
                 {[
-                  ["Floor Area", `${dxfResult.geometry?.floor_area_m2} m²`,                               "📐"],
-                  ["Footprint",  `${dxfResult.geometry?.width_m}m × ${dxfResult.geometry?.height_m}m`,    "📏"],
-                  ["Wall Area",  `${dxfResult.geometry?.gross_wall_area} m²`,                              "🧱"],
-                  ["Slab",       `${dxfResult.geometry?.slab_thickness_cm}cm RCC`,                        "🏗"],
+                  ["Floor Area", `${dxfResult.geometry?.floor_area_m2} m²`,                               "—"],
+                  ["Footprint",  `${dxfResult.geometry?.width_m}m × ${dxfResult.geometry?.height_m}m`,    "—"],
+                  ["Wall Area",  `${dxfResult.geometry?.gross_wall_area} m²`,                              "—"],
+                  ["Slab",       `${dxfResult.geometry?.slab_thickness_cm}cm RCC`,                        "—"],
                 ].map(([l,v,ic]) => (
                   <div key={l} style={{ background:C.bg, borderRadius:8, padding:"12px 14px", border:`1px solid ${C.border}` }}>
                     <div style={{ fontSize:20, marginBottom:6 }}>{ic}</div>
@@ -2210,9 +2359,9 @@ function SiteAnalysisPanel({ editedParams, options, siteParams, updateSP, onNav,
                 <Label>Openings Analysis</Label>
                 <div style={{ display:"flex", flexDirection:"column", gap:8, marginTop:10, fontSize:13 }}>
                   {[
-                    ["🚪 Doors",       `${dxfResult.openings?.doors?.length||0} units — ${dxfResult.openings?.door_area_m2||0}m²`],
-                    ["🪟 Windows",     `${dxfResult.openings?.windows?.length||0} units — ${dxfResult.openings?.window_area_m2||0}m²`],
-                    ["🌬 Ventilators", `${dxfResult.openings?.ventilators?.length||0} units — ${dxfResult.openings?.vent_area_m2||0}m²`],
+                    ["Doors",       `${dxfResult.openings?.doors?.length||0} units — ${dxfResult.openings?.door_area_m2||0}m²`],
+                    ["Windows",     `${dxfResult.openings?.windows?.length||0} units — ${dxfResult.openings?.window_area_m2||0}m²`],
+                    ["Ventilators", `${dxfResult.openings?.ventilators?.length||0} units — ${dxfResult.openings?.vent_area_m2||0}m²`],
                   ].map(([l,v]) => (
                     <div key={l} style={{ display:"flex", justifyContent:"space-between", padding:"6px 0", borderBottom:`1px solid ${C.border}` }}>
                       <span style={{ color:C.textMid }}>{l}</span><strong>{v}</strong>
@@ -2288,7 +2437,7 @@ function TrackerPanel({ editedParams, options, trackerSubs, setTrackerSubs, trac
     return null;
   };
 
-  if (!editedParams) return <EmptyState icon="🔄" message="Run the analysis first." action={() => onNav("params")} actionLabel="Go to Parameters →" />;
+  if (!editedParams) return <EmptyState Icon={GitCompare} message="Run the analysis first." action={() => onNav("params")} actionLabel="Go to Parameters →" />;
 
   // Delta helper
   const delta = (curr, base) => {
@@ -2313,38 +2462,52 @@ function TrackerPanel({ editedParams, options, trackerSubs, setTrackerSubs, trac
   const r1Comps = baselineResult?.components || {};
   const r2Comps = trackerResult?.components  || {};
   const compKeys = ["foundation", "framing", "walls", "roofing"];
+  const area = editedParams?.area || 1000;
+
+  // Cost per m² lookup — ML model predicts total cost ≈ budget (not useful for comparison)
+  // Use hardcoded ₹/m² rates per material for meaningful cost charts
+  const MAT_COST_PER_M2 = {
+    pen_foundation: 1100, rammed_earth_found: 850, stone_rubble_found: 750, conventional_rcc: 1400,
+    lsg_frames: 950, bamboo_frame: 680, timber_frame: 1100, conventional_frame: 1500,
+    pcb_walls: 780, aac_blocks: 850, fly_ash_bricks: 700, cseb_blocks: 620, hempcrete: 920,
+    stabilised_mud: 520, conventional_brick: 1350,
+    ferrocement: 850, bamboo_roof: 620, clay_tiles: 900, conventional_roof: 1600,
+  };
+  const costPerM2 = (comp) => MAT_COST_PER_M2[comp?.selected_material] || MAT_COST_PER_M2[comp?.material] || 1000;
 
   const avgScore = (comps) => {
     const vals = compKeys.map(k => comps[k]?.sustainability_score).filter(Boolean);
     return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
   };
   const totalCarbon = (comps) => compKeys.reduce((s, k) => s + (comps[k]?.embodied_carbon || 0), 0);
-  const totalCost   = (comps) => compKeys.reduce((s, k) => s + (comps[k]?.cost || 0), 0);
+  const totalCostCalc = (comps) => compKeys.reduce((s, k) => s + costPerM2(comps[k]) * area, 0);
 
-  const r1AvgScore  = avgScore(r1Comps);
-  const r2AvgScore  = avgScore(r2Comps);
-  const r1Carbon    = totalCarbon(r1Comps);
-  const r2Carbon    = totalCarbon(r2Comps);
-  const r1Cost      = totalCost(r1Comps);
-  const r2Cost      = totalCost(r2Comps);
+  const r1AvgScore = avgScore(r1Comps);
+  const r2AvgScore = avgScore(r2Comps);
+  const r1Carbon   = totalCarbon(r1Comps);
+  const r2Carbon   = totalCarbon(r2Comps);
+  const r1Cost     = totalCostCalc(r1Comps);
+  const r2Cost     = totalCostCalc(r2Comps);
 
-  // Chart data — system average
-  const avgChartData = [
-    { metric: "Avg Score", "Run 1 (Baseline)": parseFloat(r1AvgScore.toFixed(1)), "Run 2 (Current)": parseFloat(r2AvgScore.toFixed(1)) },
-  ];
-  const carbonChartData = [
-    { metric: "Total Carbon (kg)", "Run 1 (Baseline)": Math.round(r1Carbon / 1000), "Run 2 (Current)": Math.round(r2Carbon / 1000) },
-  ];
-  const costChartData = [
-    { metric: "Total Cost (₹L)", "Run 1 (Baseline)": parseFloat((r1Cost / 1e5).toFixed(1)), "Run 2 (Current)": parseFloat((r2Cost / 1e5).toFixed(1)) },
-  ];
-
-  // Per-component chart data
-  const compChartData = compKeys.map(k => ({
+  // Chart data — per-component for meaningful bar differences
+  const avgChartData = compKeys.map(k => ({
     name: COMPONENT_LABELS[k],
     "Run 1": parseFloat((r1Comps[k]?.sustainability_score || 0).toFixed(1)),
     "Run 2": parseFloat((r2Comps[k]?.sustainability_score || 0).toFixed(1)),
   }));
+  const carbonChartData = compKeys.map(k => ({
+    name: COMPONENT_LABELS[k],
+    "Run 1": parseFloat(((r1Comps[k]?.embodied_carbon || 0) / 1000).toFixed(1)),
+    "Run 2": parseFloat(((r2Comps[k]?.embodied_carbon || 0) / 1000).toFixed(1)),
+  }));
+  const costChartData = compKeys.map(k => ({
+    name: COMPONENT_LABELS[k],
+    "Run 1": costPerM2(r1Comps[k]),
+    "Run 2": costPerM2(r2Comps[k]),
+  }));
+
+  // Keep compChartData for any legacy references
+  const compChartData = avgChartData;
 
   return (
     <div>
@@ -2359,14 +2522,14 @@ function TrackerPanel({ editedParams, options, trackerSubs, setTrackerSubs, trac
             return (
               <div key={comp}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
-                  <span style={{ fontSize: 14 }}>{COMPONENT_ICONS[comp]}</span>
+                  <span style={{ display:"flex" }}>{(() => { const I = COMPONENT_ICONS[comp]; return I ? <I size={14} color={C.primary} /> : null; })()}</span>
                   <Label>{COMPONENT_LABELS[comp]}</Label>
                 </div>
                 <select value={trackerSubs[comp]} onChange={e => setTrackerSubs(s => ({ ...s, [comp]: e.target.value }))}
                   style={{ width: "100%", padding: "8px 10px", borderRadius: 8, border: `1px solid ${selWarn ? C.red : C.border}`, fontSize: 12, color: C.text, background: C.white, outline: "none" }}>
                   {pool.map(k => { const m = CDISC_MATERIALS.find(x => x.key === k); return <option key={k} value={k}>{m?.label || k}</option>; })}
                 </select>
-                {selWarn && <div style={{ fontSize: 10, color: C.red, marginTop: 3, fontWeight: 600 }}>⚠ Grade {selWarn.grade} — low score</div>}
+                {selWarn && <div style={{ fontSize: 10, color: C.red, marginTop: 3, fontWeight: 600 }}>Grade {selWarn.grade} — low score</div>}
               </div>
             );
           })}
@@ -2376,7 +2539,7 @@ function TrackerPanel({ editedParams, options, trackerSubs, setTrackerSubs, trac
             {loadingTracker ? "⏳ Calculating..." : baselineResult ? "Recalculate Run 2 →" : "Calculate Run 1 (sets baseline) →"}
           </Btn>
           {baselineResult && !trackerResult && <span style={{ fontSize: 12, color: C.textDim }}>Run 1 baseline set. Change materials above and recalculate for Run 2.</span>}
-          {baselineResult && trackerResult && <span style={{ fontSize: 12, color: C.primary, fontWeight: 600 }}>✓ Comparing Run 2 vs fixed Run 1 baseline</span>}
+          {baselineResult && trackerResult && <span style={{ fontSize: 12, color: C.primary, fontWeight: 600 }}>Comparing Run 2 vs fixed Run 1 baseline</span>}
         </div>
       </Card>
 
@@ -2389,16 +2552,16 @@ function TrackerPanel({ editedParams, options, trackerSubs, setTrackerSubs, trac
           {/* KPI row */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 16, marginBottom: 20 }}>
             {[
-              { label: "Avg Sustainability Score", r1: r1AvgScore.toFixed(1), r2: r2AvgScore.toFixed(1), d: delta(r2AvgScore, r1AvgScore), higherBetter: true, icon: "📊" },
-              { label: "Total Carbon (t CO₂)", r1: (r1Carbon/1000).toFixed(1), r2: (r2Carbon/1000).toFixed(1), d: delta(r2Carbon, r1Carbon), higherBetter: false, icon: "🏭" },
-              { label: "Total Cost (₹ Lakhs)", r1: (r1Cost/1e5).toFixed(1), r2: (r2Cost/1e5).toFixed(1), d: delta(r2Cost, r1Cost), higherBetter: false, icon: "💰" },
-            ].map(({ label, r1, r2, d, higherBetter, icon }) => {
+              { label: "Avg Sustainability Score", r1: r1AvgScore.toFixed(1), r2: r2AvgScore.toFixed(1), d: delta(r2AvgScore, r1AvgScore), higherBetter: true, Icon: BarChart2 },
+              { label: "Total Carbon (t CO₂)", r1: (r1Carbon/1000).toFixed(1), r2: (r2Carbon/1000).toFixed(1), d: delta(r2Carbon/1000, r1Carbon/1000), higherBetter: false, Icon: Leaf },
+              { label: "Total Cost (₹/m²)", r1: `₹${Math.round(r1Cost/area)}`, r2: `₹${Math.round(r2Cost/area)}`, d: delta(r2Cost/area, r1Cost/area), higherBetter: false, Icon: CircleDollarSign },
+            ].map(({ label, r1, r2, d, higherBetter, Icon: I }) => {
               const good = higherBetter ? d?.better : !d?.better;
               return (
                 <Card key={label} style={{ padding: 18, border: d ? `1px solid ${good ? C.primary : C.red}30` : `1px solid ${C.border}` }}>
                   <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
                     <Label>{label}</Label>
-                    <span style={{ fontSize: 18 }}>{icon}</span>
+                    <span style={{ display:"flex", alignItems:"center", opacity:0.5 }}><I size={18} /></span>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
                     <div>
@@ -2424,20 +2587,20 @@ function TrackerPanel({ editedParams, options, trackerSubs, setTrackerSubs, trac
           {/* System avg charts */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16, marginBottom: 28 }}>
             {[
-              { title: "Sustainability Score", data: avgChartData, key1: "Run 1 (Baseline)", key2: "Run 2 (Current)", unit: "" },
-              { title: "Total Carbon (t CO₂)", data: carbonChartData, key1: "Run 1 (Baseline)", key2: "Run 2 (Current)", unit: "t" },
-              { title: "Total Cost (₹ Lakhs)", data: costChartData, key1: "Run 1 (Baseline)", key2: "Run 2 (Current)", unit: "L" },
-            ].map(({ title, data, key1, key2 }) => (
+              { title: "Sustainability Score by Component", data: avgChartData,    key1: "Run 1", key2: "Run 2", domain: [0, 100], fmt: v => [`${v}/100`, "Score"] },
+              { title: "Embodied Carbon (t CO₂) by Component", data: carbonChartData, key1: "Run 1", key2: "Run 2", domain: [0, "auto"], fmt: v => [`${v}t`, "Carbon"] },
+              { title: "Cost (₹/m²) by Component",  data: costChartData,   key1: "Run 1", key2: "Run 2", domain: [0, "auto"], fmt: v => [`₹${v}/m²`, "Cost/m²"] },
+            ].map(({ title, data, key1, key2, domain, fmt }) => (
               <Card key={title} style={{ padding: 16 }}>
                 <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 12 }}>{title}</div>
-                <ResponsiveContainer width="100%" height={130}>
+                <ResponsiveContainer width="100%" height={160}>
                   <BarChart data={data} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke={C.border} vertical={false} />
-                    <XAxis dataKey="metric" tick={{ fontSize: 9, fill: C.textDim }} />
-                    <YAxis tick={{ fontSize: 9, fill: C.textDim }} />
-                    <Tooltip contentStyle={{ background: C.white, border: `1px solid ${C.border}`, fontSize: 11 }} />
-                    <Bar dataKey={key1} fill={C.amber}   radius={[4,4,0,0]} />
-                    <Bar dataKey={key2} fill={C.primary} radius={[4,4,0,0]} />
+                    <XAxis dataKey="name" tick={{ fontSize: 9, fill: C.textDim }} />
+                    <YAxis tick={{ fontSize: 9, fill: C.textDim }} domain={domain || ["auto", "auto"]} />
+                    <Tooltip contentStyle={{ background: C.white, border: `1px solid ${C.border}`, fontSize: 11 }} formatter={fmt} />
+                    <Bar dataKey={key1} fill={C.amber}   radius={[4,4,0,0]} name="Run 1 — Baseline" />
+                    <Bar dataKey={key2} fill={C.primary} radius={[4,4,0,0]} name="Run 2 — Current" />
                   </BarChart>
                 </ResponsiveContainer>
               </Card>
@@ -2445,23 +2608,7 @@ function TrackerPanel({ editedParams, options, trackerSubs, setTrackerSubs, trac
           </div>
 
           {/* ── SECTION 2: Per Component ── */}
-          <div style={{ fontSize: 11, fontWeight: 700, color: C.textDim, textTransform: "uppercase", letterSpacing: 1, marginBottom: 12 }}>Section 2 — Per Component Breakdown</div>
-
-          {/* Per-component grouped bar chart */}
-          <Card style={{ marginBottom: 20 }}>
-            <SectionTitle sub="Sustainability score per component — Run 1 baseline vs Run 2 current selection">Component Score: Run 1 vs Run 2</SectionTitle>
-            <ResponsiveContainer width="100%" height={260}>
-              <BarChart data={compChartData} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={C.border} vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 13, fill: C.textMid }} />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: C.textDim }} />
-                <Tooltip contentStyle={{ background: C.white, border: `1px solid ${C.border}`, fontSize: 12 }} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="Run 1" fill={C.amber}   radius={[4,4,0,0]} name="Run 1 — Baseline" />
-                <Bar dataKey="Run 2" fill={C.primary}  radius={[4,4,0,0]} name="Run 2 — Current" />
-              </BarChart>
-            </ResponsiveContainer>
-          </Card>
+          <div style={{ fontSize: 11, fontWeight: 700, color: C.textDim, textTransform: "uppercase", letterSpacing: 1, marginBottom: 12 }}>Section 2 — Per Component Detail</div>
 
           {/* Per-component detail cards with deltas */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 16 }}>
@@ -2477,7 +2624,7 @@ function TrackerPanel({ editedParams, options, trackerSubs, setTrackerSubs, trac
                 <Card key={comp} style={{ padding: 0, overflow: "hidden", border: `1px solid ${improved ? C.primary : C.red}30` }}>
                   <div style={{ background: improved ? `${C.primary}10` : `${C.amber}08`, padding: "12px 16px", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <span style={{ fontSize: 18 }}>{COMPONENT_ICONS[comp]}</span>
+                      <span style={{ display:"flex" }}>{(() => { const I = COMPONENT_ICONS[comp]; return I ? <I size={18} color={C.primary} /> : null; })()}</span>
                       <div>
                         <div style={{ fontSize: 10, fontWeight: 600, color: C.textDim, textTransform: "uppercase" }}>{COMPONENT_LABELS[comp]}</div>
                         <div style={{ fontSize: 11, color: C.textDim }}>
@@ -2499,8 +2646,8 @@ function TrackerPanel({ editedParams, options, trackerSubs, setTrackerSubs, trac
                   </div>
                   <div style={{ padding: "12px 16px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                     {[
-                      ["Carbon (kg CO₂)", Math.round(r1d.embodied_carbon).toLocaleString(), Math.round(r2d.embodied_carbon).toLocaleString(), carbonDelta, false],
-                      ["Cost (₹)", Math.round(r1d.cost).toLocaleString(), Math.round(r2d.cost).toLocaleString(), costDelta, false],
+                      ["Carbon (t CO₂)", (r1d.embodied_carbon/1000).toFixed(1), (r2d.embodied_carbon/1000).toFixed(1), carbonDelta, false],
+                      ["Cost (₹/m²)", `₹${costPerM2(r1d)}/m²`, `₹${costPerM2(r2d)}/m²`, null, false],
                     ].map(([label, v1, v2, d, higherBetter]) => (
                       <div key={label} style={{ background: C.bg, borderRadius: 8, padding: "8px 10px", border: `1px solid ${C.border}` }}>
                         <Label>{label}</Label>
@@ -2535,12 +2682,12 @@ function TrackerPanel({ editedParams, options, trackerSubs, setTrackerSubs, trac
 
 function CompliancePanel({ complianceInputs, updateCI, complianceResult, loadingCompliance, onCompliance }) {
   const STATUS_COLOR = { "COMPLIANT": C.primary, "MINOR VIOLATIONS": C.amber, "NON-COMPLIANT": C.red };
-  const STATUS_ICON  = { "COMPLIANT": "✅", "MINOR VIOLATIONS": "⚠️", "NON-COMPLIANT": "❌" };
+  const STATUS_ICON  = { "COMPLIANT": <CheckCircle2 size={22} color={C.primary} />, "MINOR VIOLATIONS": <AlertTriangle size={22} color={C.amber} />, "NON-COMPLIANT": <XCircle size={22} color={C.red} /> };
   return (
     <div>
       <SectionTitle sub="Check building design against KPBR 2019 setback rules and NBC Chapter 3 FAR, coverage, parking, and height requirements.">Compliance Checker</SectionTitle>
       <div style={{ background: `${C.amber}10`, border: `1px solid ${C.amber}30`, borderRadius: 8, padding: "10px 16px", marginBottom: 20, fontSize: 12, color: C.amber }}>
-        ⚠ Setback values based on NBC 2016 defaults — pending confirmation of exact KPBR 2019 figures.
+        Note: Setback values based on NBC 2016 defaults — pending confirmation of exact KPBR 2019 figures.
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, marginBottom: 20 }}>
         <Card>
@@ -2562,7 +2709,7 @@ function CompliancePanel({ complianceInputs, updateCI, complianceResult, loading
           </div>
           <div style={{ marginTop: 20 }}>
             <Btn onClick={onCompliance} disabled={loadingCompliance || !complianceInputs.land_area} variant="accent">
-              {loadingCompliance ? "⏳ Checking..." : "Run Compliance Check →"}
+              {loadingCompliance ? "Checking..." : "Run Compliance Check →"}
             </Btn>
           </div>
         </Card>
@@ -2603,7 +2750,7 @@ function CompliancePanel({ complianceInputs, updateCI, complianceResult, loading
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: !rule.pass ? 10 : 0 }}>
                         <div>
                           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
-                            <span style={{ fontSize: 15 }}>{rule.pass ? "✅" : "❌"}</span>
+                            <span style={{ display:"flex", alignItems:"center" }}>{rule.pass ? <CheckCircle2 size={16} color={C.primary} /> : <XCircle size={16} color={C.red} />}</span>
                             <span style={{ fontWeight: 700, fontSize: 14 }}>{rule.name}</span>
                             <span style={{ fontSize: 10, color: C.textDim, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 4, padding: "1px 6px" }}>{rule.code}</span>
                           </div>
@@ -2617,7 +2764,7 @@ function CompliancePanel({ complianceInputs, updateCI, complianceResult, loading
                       </div>
                       {!rule.pass && rule.suggestion && (
                         <div style={{ background: `${C.amber}10`, border: `1px solid ${C.amber}30`, borderRadius: 8, padding: "8px 12px", fontSize: 12, color: C.amber }}>
-                          💡 Fix: {rule.suggestion}
+                          Fix: {rule.suggestion}
                         </div>
                       )}
                     </div>
@@ -2625,7 +2772,7 @@ function CompliancePanel({ complianceInputs, updateCI, complianceResult, loading
                 </Card>
               ))}
             </div>
-            <div style={{ marginTop: 16, fontSize: 11, color: C.textDim, fontStyle: "italic" }}>⚠ {complianceResult.data_note}</div>
+            <div style={{ marginTop: 16, fontSize: 11, color: C.textDim, fontStyle: "italic" }}>{complianceResult.data_note}</div>
           </div>
         );
       })()}
@@ -2731,14 +2878,14 @@ function ExportPanel({ options, onTechnical, onExecutive }) {
       <SectionTitle sub="Download PDF reports for your team and stakeholders.">Export Reports</SectionTitle>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
         {[
-          { title: "Technical Report", desc: "Full ML analysis, all 8 CDISC technology predictions grouped by component, engineering justification, component breakdown, compliance results. For structural engineers.", icon: "📄", action: onTechnical, variant: "accent" },
-          { title: "Executive Summary", desc: "High-level CDISC recommendation, sustainability grade, carbon savings, component system overview, compliance status. For stakeholders.", icon: "📊", action: onExecutive, variant: "primary" },
-        ].map(({ title, desc, icon, action, variant }) => (
-          <Card key={title} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <div style={{ fontSize: 36 }}>{icon}</div>
+          { title: "Technical Report", desc: "Full ML analysis, all 8 CDISC technology predictions grouped by component, engineering justification, component breakdown, compliance results. For structural engineers.", Icon: FileText, action: onTechnical, variant: "accent", bg: C.pastelBlue },
+          { title: "Executive Summary", desc: "High-level CDISC recommendation, sustainability grade, carbon savings, component system overview, compliance status. For stakeholders.", Icon: BarChart2, action: onExecutive, variant: "primary", bg: C.pastelGreen },
+        ].map(({ title, desc, Icon: I, action, variant, bg }) => (
+          <Card key={title} style={{ display: "flex", flexDirection: "column", gap: 16, background: bg }}>
+            <div style={{ width:52, height:52, borderRadius:14, background:C.white, display:"flex", alignItems:"center", justifyContent:"center", boxShadow:"0 1px 4px rgba(0,0,0,0.08)" }}><I size={26} color={C.primary} /></div>
             <div>
               <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>{title}</div>
-              <div style={{ fontSize: 13, color: C.textDim, lineHeight: 1.7 }}>{desc}</div>
+              <div style={{ fontSize: 13, color: C.textMid, lineHeight: 1.7 }}>{desc}</div>
             </div>
             <Btn onClick={action} disabled={!options} variant={variant}>Download PDF →</Btn>
           </Card>
@@ -2776,7 +2923,7 @@ const RiskTag = ({ level }) => {
 
 function SiteIQPanel({ editedParams, options, siteParams, updateSP, onNav, dxfResult, loadingDxf, onDxfUpload, loadingGeo, onFetchGeo }) {
   const [geoLoc, setGeoLoc] = useState(editedParams?.location || "");
-  if (!editedParams) return <EmptyState icon="🌱" message="Extract a project brief first." action={() => onNav("brief")} actionLabel="Go to Brief →" />;
+  if (!editedParams) return <EmptyState Icon={Leaf} message="Extract a project brief first." action={() => onNav("brief")} actionLabel="Go to Brief →" />;
 
   return (
     <div>
@@ -2791,7 +2938,7 @@ function SiteIQPanel({ editedParams, options, siteParams, updateSP, onNav, dxfRe
             <InputField label="Project Location (city / district)" value={geoLoc} onChange={setGeoLoc} />
           </div>
           <Btn onClick={() => onFetchGeo(geoLoc)} disabled={loadingGeo || !geoLoc.trim()}>
-            {loadingGeo ? "⏳ Fetching..." : "🔍 Fetch Data →"}
+            {loadingGeo ? "Fetching..." : "🔍 Fetch Data →"}
           </Btn>
         </div>
         {siteParams.annual_rainfall && (
@@ -2799,10 +2946,10 @@ function SiteIQPanel({ editedParams, options, siteParams, updateSP, onNav, dxfRe
             {[
               siteParams.annual_rainfall && `🌧 ${siteParams.annual_rainfall}mm/yr rainfall`,
               siteParams.avg_temp && `🌡 ${siteParams.avg_temp}°C avg temp`,
-              editedParams.climate_zone && `🌤 ${editedParams.climate_zone?.replace("_"," ")}`,
-              siteParams.clay_pct && `🪨 Clay ${siteParams.clay_pct}%`,
-              siteParams.bearing_capacity && `⚖ BC ${siteParams.bearing_capacity} kN/m²`,
-              editedParams.soil_type && `🌱 ${editedParams.soil_type} soil`,
+              editedParams.climate_zone && `${editedParams.climate_zone?.replace("_"," ")}`,
+              siteParams.clay_pct && `Clay ${siteParams.clay_pct}%`,
+              siteParams.bearing_capacity && `BC ${siteParams.bearing_capacity} kN/m²`,
+              editedParams.soil_type && `soil_type} soil`,
             ].filter(Boolean).map(t => (
               <span key={t} style={{ fontSize: 11, fontWeight: 600, color: C.primary, background: `${C.primary}10`, padding: "3px 10px", borderRadius: 20 }}>{t}</span>
             ))}
@@ -2815,7 +2962,7 @@ function SiteIQPanel({ editedParams, options, siteParams, updateSP, onNav, dxfRe
         <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>📐 DXF Building Plan Analysis</div>
         <div style={{ fontSize: 12, color: C.textDim, marginBottom: 12 }}>Upload your building plan as a DXF file. The system will extract room dimensions, openings, wall area, and run thermal/energy optimisation analysis.</div>
         <label style={{ display: "inline-block", padding: "8px 18px", borderRadius: 8, background: loadingDxf ? C.border : C.accent, color: C.white, fontSize: 12, fontWeight: 700, cursor: loadingDxf ? "default" : "pointer" }}>
-          {loadingDxf ? "⏳ Analysing DXF..." : "📂 Upload DXF File"}
+          {loadingDxf ? "Analysing..." : "📂 Upload DXF File"}
           <input type="file" accept=".dxf" style={{ display: "none" }}
             onChange={e => e.target.files?.[0] && onDxfUpload(e.target.files[0])} disabled={loadingDxf} />
         </label>
@@ -2826,10 +2973,10 @@ function SiteIQPanel({ editedParams, options, siteParams, updateSP, onNav, dxfRe
             {/* Geometry summary */}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 10, marginBottom: 14 }}>
               {[
-                ["Floor Area", `${dxfResult.geometry.floor_area_m2} m²`, "📐"],
-                ["Footprint", `${dxfResult.geometry.width_m}m × ${dxfResult.geometry.height_m}m`, "📏"],
-                ["Wall Area", `${dxfResult.geometry.gross_wall_area} m²`, "🧱"],
-                ["Slab Thickness", `${dxfResult.geometry.slab_thickness_cm}cm`, "🏗"],
+                ["Floor Area", `${dxfResult.geometry.floor_area_m2} m²`, "—"],
+                ["Footprint", `${dxfResult.geometry.width_m}m × ${dxfResult.geometry.height_m}m`, "—"],
+                ["Wall Area", `${dxfResult.geometry.gross_wall_area} m²`, "—"],
+                ["Slab Thickness", `${dxfResult.geometry.slab_thickness_cm}cm`, "—"],
               ].map(([l,v,ic]) => (
                 <div key={l} style={{ background: C.white, borderRadius: 8, padding: "10px 12px", border: `1px solid ${C.border}` }}>
                   <div style={{ fontSize: 18, marginBottom: 4 }}>{ic}</div>
@@ -2859,9 +3006,9 @@ function SiteIQPanel({ editedParams, options, siteParams, updateSP, onNav, dxfRe
                 <Label>Openings Summary</Label>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8, fontSize: 12 }}>
                   {[
-                    ["🚪 Doors",      dxfResult.openings.doors.length,      `${dxfResult.openings.door_area_m2}m²`],
-                    ["🪟 Windows",    dxfResult.openings.windows.length,    `${dxfResult.openings.window_area_m2}m²`],
-                    ["🌬 Ventilators",dxfResult.openings.ventilators.length,`${dxfResult.openings.vent_area_m2}m²`],
+                    ["Doors",      dxfResult.openings.doors.length,      `${dxfResult.openings.door_area_m2}m²`],
+                    ["Windows",    dxfResult.openings.windows.length,    `${dxfResult.openings.window_area_m2}m²`],
+                    ["Ventilators",dxfResult.openings.ventilators.length,`${dxfResult.openings.vent_area_m2}m²`],
                   ].map(([l,n,a]) => (
                     <div key={l} style={{ display: "flex", justifyContent: "space-between" }}>
                       <span style={{ color: C.textMid }}>{l}: <strong>{n}</strong></span>
@@ -2919,7 +3066,7 @@ function SiteIQPanel({ editedParams, options, siteParams, updateSP, onNav, dxfRe
           </div>
         )}
         {dxfResult?.error && (
-          <div style={{ marginTop: 12, color: C.red, fontSize: 12 }}>⚠ {dxfResult.error}</div>
+          <div style={{ marginTop: 12, color: C.red, fontSize: 12 }}>{dxfResult.error}</div>
         )}
       </Card>
 
@@ -3163,10 +3310,10 @@ function SiteIQContent({ editedParams, options, siteParams, updateSP, onNav, act
         <div style={{ marginBottom: 24 }}>
           <Card style={{ border: soilReady ? `1px solid ${C.primary}40` : `1px solid ${C.border}`, marginBottom: 16 }}>
             <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:16 }}>
-              <span style={{ fontSize:20 }}>🏔</span>
+              <Mountain size={20} color={C.primary} />
               <div style={{ fontWeight:700, fontSize:14 }}>Soil / Geotechnical Parameters</div>
               {soilReady
-                ? <span style={{ fontSize:10, fontWeight:700, color:C.primary, background:`${C.primary}15`, padding:"2px 8px", borderRadius:10 }}>✓ Ready</span>
+                ? <span style={{ fontSize:10, fontWeight:700, color:C.primary, background:`${C.primary}15`, padding:"2px 8px", borderRadius:10 }}>Ready</span>
                 : <span style={{ fontSize:10, fontWeight:700, color:C.amber,   background:`${C.amber}15`,   padding:"2px 8px", borderRadius:10 }}>Bearing capacity + PI required</span>}
             </div>
             <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
@@ -3179,7 +3326,7 @@ function SiteIQContent({ editedParams, options, siteParams, updateSP, onNav, act
           </Card>
           {!soilReady && activeSection === "soil" && (
             <Card style={{ textAlign:"center", padding:32, border:`1.5px dashed ${C.amber}50`, background:`${C.amber}04` }}>
-              <div style={{ fontSize:28, marginBottom:8 }}>🔒</div>
+              <div style={{ display:"flex", justifyContent:"center", marginBottom:8 }}><Lock size={28} color={C.amber} /></div>
               <div style={{ fontWeight:700, marginBottom:6 }}>Fill Bearing Capacity + Plasticity Index to unlock soil analysis</div>
               <div style={{ fontSize:12, color:C.textDim }}>Or use Auto-fetch in Parameters → Basic tab to fill automatically from location.</div>
             </Card>
@@ -3195,10 +3342,10 @@ function SiteIQContent({ editedParams, options, siteParams, updateSP, onNav, act
         <div style={{ marginBottom: 24 }}>
           <Card style={{ border: climateReady ? `1px solid ${C.primary}40` : `1px solid ${C.border}`, marginBottom: 16 }}>
             <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:16 }}>
-              <span style={{ fontSize:20 }}>🌤</span>
+              <span style={{ fontSize:20 }}></span>
               <div style={{ fontWeight:700, fontSize:14 }}>Climate / Meteorological Parameters</div>
               {climateReady
-                ? <span style={{ fontSize:10, fontWeight:700, color:C.primary, background:`${C.primary}15`, padding:"2px 8px", borderRadius:10 }}>✓ Ready</span>
+                ? <span style={{ fontSize:10, fontWeight:700, color:C.primary, background:`${C.primary}15`, padding:"2px 8px", borderRadius:10 }}>Ready</span>
                 : <span style={{ fontSize:10, fontWeight:700, color:C.amber,   background:`${C.amber}15`,   padding:"2px 8px", borderRadius:10 }}>Rainfall + avg temp required</span>}
             </div>
             <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
@@ -3212,7 +3359,7 @@ function SiteIQContent({ editedParams, options, siteParams, updateSP, onNav, act
           </Card>
           {!climateReady && activeSection === "climate" && (
             <Card style={{ textAlign:"center", padding:32, border:`1.5px dashed ${C.amber}50`, background:`${C.amber}04` }}>
-              <div style={{ fontSize:28, marginBottom:8 }}>🔒</div>
+              <div style={{ display:"flex", justifyContent:"center", marginBottom:8 }}><Lock size={28} color={C.amber} /></div>
               <div style={{ fontWeight:700, marginBottom:6 }}>Fill Annual Rainfall + Avg Temperature to unlock climate analysis</div>
             </Card>
           )}
@@ -3240,7 +3387,7 @@ function SiteIQContent({ editedParams, options, siteParams, updateSP, onNav, act
       )}
       {!activeSection && !allReady && (
         <Card style={{ textAlign:"center", padding:40, border:`1.5px dashed ${C.amber}50`, background:`${C.amber}04` }}>
-          <div style={{ fontSize:32, marginBottom:12 }}>🔒</div>
+          <div style={{ display:"flex", justifyContent:"center", marginBottom:12 }}><Lock size={32} color={C.amber} /></div>
           <div style={{ fontWeight:700, fontSize:15, marginBottom:8 }}>Analysis Blocked</div>
           <div style={{ fontSize:13, color:C.textMid, lineHeight:1.7 }}>
             {!soilReady    && <span style={{ color:C.red, display:"block" }}>Missing: Bearing Capacity + Plasticity Index</span>}
@@ -3259,7 +3406,7 @@ function SoilAnalysisResults({ soilAnalysis, bc, pi, mc, clay, sand }) {
   return (
     <Card>
       <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:14 }}>
-        <span style={{ fontSize:18 }}>🏔</span>
+        <Mountain size={18} color={C.primary} />
         <div style={{ fontWeight:700, fontSize:14 }}>Soil Analysis Results</div>
         <span style={{ background:soilAnalysis.overallRiskColor, color:"#fff", fontSize:9, fontWeight:700, padding:"2px 7px", borderRadius:20 }}>{soilAnalysis.overallRisk}</span>
       </div>
@@ -3292,7 +3439,7 @@ function SoilAnalysisResults({ soilAnalysis, bc, pi, mc, clay, sand }) {
           <Label>Avoid — Soil Incompatible</Label>
           {soilAnalysis.avoidMaterials.map((a,i) => (
             <div key={i} style={{ display:"flex", gap:8, marginTop:6, padding:"7px 10px", background:`${C.red}06`, border:`1px solid ${C.red}20`, borderRadius:7, fontSize:11 }}>
-              <span style={{ color:C.red, fontWeight:700, flexShrink:0 }}>✗</span>
+              <span style={{ display:"flex", alignItems:"center", flexShrink:0 }}><XCircle size={14} color={C.red} /></span>
               <div><strong style={{ color:C.red }}>{CDISC_MATERIALS.find(m=>m.key===a.key)?.label||a.key}</strong><br/><span style={{ color:C.textMid }}>{a.reason}</span></div>
             </div>
           ))}
@@ -3314,7 +3461,7 @@ function ClimateAnalysisResults({ climateAnalysis, rain, avgt, pkt }) {
   return (
     <Card>
       <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:14 }}>
-        <span style={{ fontSize:18 }}>🌤</span>
+        <span style={{ fontSize:18 }}></span>
         <div style={{ fontWeight:700, fontSize:14 }}>Climate Analysis Results</div>
         <span style={{ background:climateAnalysis.overallRiskColor, color:"#fff", fontSize:9, fontWeight:700, padding:"2px 7px", borderRadius:20 }}>{climateAnalysis.overallRisk}</span>
       </div>
@@ -3347,7 +3494,7 @@ function ClimateAnalysisResults({ climateAnalysis, rain, avgt, pkt }) {
           <Label>Avoid — Climate Incompatible</Label>
           {climateAnalysis.avoidMaterials.map((a,i) => (
             <div key={i} style={{ display:"flex", gap:8, marginTop:6, padding:"7px 10px", background:`${C.red}06`, border:`1px solid ${C.red}20`, borderRadius:7, fontSize:11 }}>
-              <span style={{ color:C.red, fontWeight:700, flexShrink:0 }}>✗</span>
+              <span style={{ display:"flex", alignItems:"center", flexShrink:0 }}><XCircle size={14} color={C.red} /></span>
               <div><strong style={{ color:C.red }}>{CDISC_MATERIALS.find(m=>m.key===a.key)?.label||a.key}</strong><br/><span style={{ color:C.textMid }}>{a.reason}</span></div>
             </div>
           ))}
@@ -3415,7 +3562,7 @@ function RetroBriefPanel({ retroBrief, setRetroBrief, loading, error, onExtract 
         />
         <div style={{ marginTop:16, display:"flex", alignItems:"center", gap:12 }}>
           <Btn onClick={onExtract} disabled={loading.extract || !retroBrief.trim()}>
-            {loading.extract ? "⏳ Extracting..." : "Extract Building Data →"}
+            {loading.extract ? "Extracting..." : "Extract Building Data →"}
           </Btn>
           {error && <span style={{ fontSize:13, color:C.red }}>{error}</span>}
         </div>
@@ -3535,7 +3682,7 @@ function RetroEnvPanel({ retroEnv, retroBudget, updateRetroEnv, updateRetroBudge
       <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
         <Btn variant="secondary" onClick={()=>onNav("retro_building")}>← Back</Btn>
         <Btn onClick={onAnalyze} disabled={loadingRetro}>
-          {loadingRetro ? "⏳ Analysing..." : "🔬 Run Retrofit Analysis →"}
+          {loadingRetro ? "Analysing..." : "🔬 Run Retrofit Analysis →"}
         </Btn>
       </div>
     </div>
@@ -3550,17 +3697,17 @@ const RetroRisk = ({ level }) => {
 };
 
 function RetroStructPanel({ retroAnalysis, retroBuilding, retroCondition, onNav }) {
-  if (!retroAnalysis) return <EmptyState icon="🔬" message="Run the retrofit analysis first." action={()=>onNav("retro_env")} actionLabel="Go to Environmental Data →" />;
+  if (!retroAnalysis) return <EmptyState Icon={Microscope} message="Run the retrofit analysis first." action={()=>onNav("retro_env")} actionLabel="Go to Environmental Data →" />;
   const { structScore, overallRisk, ageRisk, strategies } = retroAnalysis;
   const scoreColor = structScore>=75?C.primary:structScore>=50?C.amber:C.red;
   return (
     <div>
       <SectionTitle sub="Threshold-based structural condition scoring and risk identification.">Structural Condition Analysis</SectionTitle>
       <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:16, marginBottom:20 }}>
-        <StatCard label="Structural Score" value={`${structScore}/100`} color={scoreColor} icon="🏗" sub={overallRisk.toUpperCase()+" risk"} />
-        <StatCard label="Building Age Risk" value={retroBuilding.age ? `${retroBuilding.age} yrs` : "—"} color={ageRisk==="critical"?C.red:ageRisk==="high"?C.amber:C.primary} icon="📅" sub={ageRisk.toUpperCase()+" age risk"} />
-        <StatCard label="Interventions Required" value={strategies.length} color={strategies.length>=3?C.red:strategies.length>=1?C.amber:C.primary} icon="🛠" sub="priority actions" />
-        <StatCard label="Load Capacity" value={`${retroCondition.load_capacity_pct||"—"}%`} color={parseFloat(retroCondition.load_capacity_pct)<70?C.red:parseFloat(retroCondition.load_capacity_pct)<85?C.amber:C.primary} icon="⚖️" sub="of design load" />
+        <StatCard label="Structural Score" value={`${structScore}/100`} color={scoreColor} Icon={Building2} sub={overallRisk.toUpperCase()+" risk"} />
+        <StatCard label="Building Age Risk" value={retroBuilding.age ? `${retroBuilding.age} yrs` : "—"} color={ageRisk==="critical"?C.red:ageRisk==="high"?C.amber:C.primary} Icon={Calendar} sub={ageRisk.toUpperCase()+" age risk"} />
+        <StatCard label="Interventions Required" value={strategies.length} color={strategies.length>=3?C.red:strategies.length>=1?C.amber:C.primary} Icon={Wrench} sub="priority actions" />
+        <StatCard label="Load Capacity" value={`${retroCondition.load_capacity_pct||"—"}%`} color={parseFloat(retroCondition.load_capacity_pct)<70?C.red:parseFloat(retroCondition.load_capacity_pct)<85?C.amber:C.primary} Icon={Shield} sub="of design load" />
       </div>
 
       {/* Score breakdown */}
@@ -3598,7 +3745,7 @@ function RetroStructPanel({ retroAnalysis, retroBuilding, retroCondition, onNav 
           <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
             {strategies.map((s,i) => (
               <div key={i} style={{ display:"flex", gap:14, padding:"12px 16px", borderRadius:10, background:s.priority==="CRITICAL"?`${C.red}06`:s.priority==="HIGH"?`${C.amber}08`:`${C.primary}06`, border:`1px solid ${s.priority==="CRITICAL"?C.red:s.priority==="HIGH"?C.amber:C.primary}30` }}>
-                <div style={{ fontSize:20 }}>{s.type==="structural"?"🏗":s.type==="foundation"?"⛏":s.type==="roofing"?"🏠":"🧱"}</div>
+                <div style={{ fontSize:20 }}>{s.type==="structural" ? <Building2 size={18} color={C.primary}/> : s.type==="foundation" ? <Anchor size={18} color={C.primary}/> : s.type==="roofing" ? <Home size={18} color={C.primary}/> : <Square size={18} color={C.primary}/>}</div>
                 <div style={{ flex:1 }}>
                   <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:4 }}>
                     <RetroRisk level={s.priority==="CRITICAL"?"critical":"high"} />
@@ -3621,7 +3768,7 @@ function RetroStructPanel({ retroAnalysis, retroBuilding, retroCondition, onNav 
 }
 
 function RetroStrategyPanel({ retroAnalysis, retroBuilding, onNav }) {
-  if (!retroAnalysis) return <EmptyState icon="🛠" message="Run analysis first." action={()=>onNav("retro_env")} actionLabel="Go to Environmental Data →" />;
+  if (!retroAnalysis) return <EmptyState Icon={Wrench} message="Run analysis first." action={()=>onNav("retro_env")} actionLabel="Go to Environmental Data →" />;
   const { strategies, wallRecs, roofRecs, allInterventions } = retroAnalysis;
   const structInterventions = allInterventions.filter(k => RETRO_COSTS[k]?.category === "structural" || RETRO_COSTS[k]?.category === "foundation");
   return (
@@ -3707,17 +3854,17 @@ function RetroStrategyPanel({ retroAnalysis, retroBuilding, onNav }) {
 }
 
 function RetroCostPanel({ retroAnalysis, retroBuilding, retroBudget, onNav }) {
-  if (!retroAnalysis) return <EmptyState icon="💰" message="Run analysis first." action={()=>onNav("retro_env")} actionLabel="Go to Environmental Data →" />;
+  if (!retroAnalysis) return <EmptyState Icon={CircleDollarSign} message="Run analysis first." action={()=>onNav("retro_env")} actionLabel="Go to Environmental Data →" />;
   const { totalCost, rebuildCost, costVsRebuild, carbonSavedPct, maintenanceSaving, budgetFeasible, allInterventions, wallRecs, roofRecs } = retroAnalysis;
   const area = parseFloat(retroBuilding.area) || 1000;
   return (
     <div>
       <SectionTitle sub="Retrofit cost estimation, maintenance savings, and carbon footprint compared to demolish-rebuild.">Cost & Carbon Analysis</SectionTitle>
       <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:16, marginBottom:20 }}>
-        <StatCard label="Total Retrofit Cost" value={`₹${(totalCost/1e5).toFixed(1)}L`} color={budgetFeasible===false?C.red:C.primary} icon="💰" sub={`₹${Math.round(totalCost/area).toLocaleString()}/m²`} />
-        <StatCard label="Vs. Demolish-Rebuild" value={`${costVsRebuild}%`} color={costVsRebuild<50?C.primary:costVsRebuild<80?C.amber:C.red} icon="🔄" sub={`₹${(rebuildCost/1e5).toFixed(1)}L rebuild cost`} />
-        <StatCard label="Carbon Saved" value={`~${carbonSavedPct}%`} color={C.primary} icon="🌿" sub="vs demolish-rebuild" />
-        <StatCard label="Annual Maint. Saving" value={`₹${(maintenanceSaving/1e3).toFixed(0)}K`} color={C.primary} icon="📉" sub="estimated per year" />
+        <StatCard label="Total Retrofit Cost" value={`₹${(totalCost/1e5).toFixed(1)}L`} color={budgetFeasible===false?C.red:C.primary} Icon={CircleDollarSign} sub={`₹${Math.round(totalCost/area).toLocaleString()}/m²`} />
+        <StatCard label="Vs. Demolish-Rebuild" value={`${costVsRebuild}%`} color={costVsRebuild<50?C.primary:costVsRebuild<80?C.amber:C.red} Icon={RotateCcw} sub={`₹${(rebuildCost/1e5).toFixed(1)}L rebuild cost`} />
+        <StatCard label="Carbon Saved" value={`~${carbonSavedPct}%`} color={C.primary} Icon={Leaf} sub="vs demolish-rebuild" />
+        <StatCard label="Annual Maint. Saving" value={`₹${(maintenanceSaving/1e3).toFixed(0)}K`} color={C.primary} Icon={BarChart2} sub="estimated per year" />
       </div>
 
       {budgetFeasible === false && (
@@ -3781,36 +3928,20 @@ function RetroCostPanel({ retroAnalysis, retroBuilding, retroBudget, onNav }) {
 }
 
 function RetroOutputPanel({ retroAnalysis, retroNarrative, retroBuilding, retroCondition, retroEnv, retroBudget, onNav }) {
-  if (!retroAnalysis) return <EmptyState icon="📋" message="Run analysis first." action={()=>onNav("retro_env")} actionLabel="Go to Environmental Data →" />;
+  if (!retroAnalysis) return <EmptyState Icon={ClipboardList} message="Run analysis first." action={()=>onNav("retro_env")} actionLabel="Go to Environmental Data →" />;
   const { structScore, overallRisk, strategies, wallRecs, roofRecs, totalCost, carbonSavedPct, maintenanceSaving, complianceGap } = retroAnalysis;
   const scoreColor = structScore>=75?C.primary:structScore>=50?C.amber:C.red;
   return (
     <div>
       <SectionTitle sub="Complete retrofit assessment — structural recommendations, CDISC materials, compliance, and Groq AI narrative.">Retrofit Recommendations</SectionTitle>
 
-      {/* AI Narrative */}
-      {retroNarrative ? (
-        <Card style={{ marginBottom:20, background:`linear-gradient(135deg,${C.accent}06,${C.primary}06)`, border:`1.5px solid ${C.accent}30` }}>
-          <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:14 }}>
-            <div style={{ width:36, height:36, background:C.accent, borderRadius:8, display:"flex", alignItems:"center", justifyContent:"center", fontSize:18 }}>🧠</div>
-            <div>
-              <div style={{ fontWeight:700, fontSize:14, color:C.text }}>AI Engineering Narrative</div>
-              <div style={{ fontSize:12, color:C.textDim }}>Generated by Groq · Llama 3.3</div>
-            </div>
-          </div>
-          <div style={{ fontSize:13, color:C.text, lineHeight:1.8, whiteSpace:"pre-wrap" }}>{retroNarrative}</div>
-        </Card>
-      ) : (
-        <Card style={{ marginBottom:20, background:`${C.amber}08`, border:`1px solid ${C.amber}30` }}>
-          <div style={{ fontSize:13, color:C.amber }}>⚠️ AI narrative not available — backend may be offline. Frontend analysis below is complete.</div>
-        </Card>
-      )}
+      {/* AI Narrative removed — use AI Assistant for detailed narrative */}
 
       {/* Summary */}
       <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:16, marginBottom:20 }}>
-        <StatCard label="Structural Score" value={`${structScore}/100`} color={scoreColor} icon="🏗" sub={overallRisk.toUpperCase()+" risk"} />
-        <StatCard label="Estimated Retrofit Cost" value={`₹${(totalCost/1e5).toFixed(1)}L`} color={C.primary} icon="💰" sub="all interventions" />
-        <StatCard label="Carbon Benefit" value={`~${carbonSavedPct}%`} color={C.primary} icon="🌿" sub="vs demolish-rebuild" />
+        <StatCard label="Structural Score" value={`${structScore}/100`} color={scoreColor} Icon={Building2} sub={overallRisk.toUpperCase()+" risk"} />
+        <StatCard label="Estimated Retrofit Cost" value={`₹${(totalCost/1e5).toFixed(1)}L`} color={C.primary} Icon={CircleDollarSign} sub="all interventions" />
+        <StatCard label="Carbon Benefit" value={`~${carbonSavedPct}%`} color={C.primary} Icon={Leaf} sub="vs demolish-rebuild" />
       </div>
 
       {/* Prioritised actions */}
@@ -3853,7 +3984,7 @@ function RetroOutputPanel({ retroAnalysis, retroNarrative, retroBuilding, retroC
             { label:"ECBC 2017 — Energy Efficiency", pass: parseFloat(retroEnv.avg_temp||25)<30||parseFloat(retroBudget?.target_energy_saving||0)>20, note:"Energy conservation compliance" },
           ].map(c => (
             <div key={c.label} style={{ display:"flex", gap:12, padding:"10px 14px", borderRadius:8, background:c.pass?`${C.primary}06`:`${C.red}06`, border:`1px solid ${c.pass?C.primary:C.red}30` }}>
-              <div style={{ fontSize:18 }}>{c.pass?"✅":"❌"}</div>
+              <div style={{ display:"flex", alignItems:"center" }}>{c.pass ? <CheckCircle2 size={18} color={C.primary} /> : <XCircle size={18} color={C.red} />}</div>
               <div>
                 <div style={{ fontSize:12, fontWeight:700, color:C.text }}>{c.label}</div>
                 <div style={{ fontSize:11, color:C.textMid }}>{c.note}</div>
@@ -3917,6 +4048,92 @@ function RetroExportPanel({ retroAnalysis, retroNarrative, retroBuilding }) {
           <Btn onClick={handleExport} disabled={!retroAnalysis}>📥 Download Retrofit Report</Btn>
         </div>
       </Card>
+    </div>
+  );
+}
+// ── Home / Landing Page ───────────────────────────────────────────────────────
+function HomePage({ onStart, onMode }) {
+  const features = [
+    { Icon: BrainCircuit,     title: "AI Brief Extraction",     desc: "Paste raw project text — LLM extracts all parameters automatically.", bg: C.pastelGreen },
+    { Icon: BarChart2,        title: "CDISC ML Analysis",       desc: "Random Forest model scores all 8 CDISC technologies for your constraints.", bg: C.pastelBlue },
+    { Icon: Layers,           title: "Component Intelligence",  desc: "Foundation · Framing · Walls · Roofing — each evaluated independently.", bg: C.pastelPurple },
+    { Icon: MapPin,           title: "Site & Compliance",       desc: "Auto-fetch soil & climate data, DXF upload, NBC/ECBC/IS compliance check.", bg: C.pastelAmber },
+    { Icon: GitCompare,       title: "Impact Tracker",          desc: "Run 1 vs Run 2 comparison — track carbon, cost, and sustainability gains.", bg: C.pastelGreen },
+    { Icon: Truck,            title: "Supplier Finder",         desc: "Verified South India supplier database + Groq AI estimated sources.", bg: C.pastelBlue },
+  ];
+  return (
+    <div style={{ minHeight: "100vh", background: C.bg, display: "flex", flexDirection: "column" }}>
+      {/* Top nav */}
+      <div style={{ background: C.white, borderBottom: `1px solid ${C.border}`, padding: "0 40px", height: 60, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ width: 32, height: 32, background: C.primary, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center" }}><Leaf size={17} color="#fff" /></div>
+          <span style={{ fontWeight: 800, fontSize: 16, color: C.text }}>GreenBuild AI</span>
+          <span style={{ fontSize: 11, color: C.textDim, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 20, padding: "2px 10px", marginLeft: 4 }}>CDISC Platform</span>
+        </div>
+        <div style={{ display: "flex", gap: 10 }}>
+          <Btn variant="secondary" onClick={() => { onMode("newbuild"); onStart(); }}>New Build</Btn>
+          <Btn variant="primary"  onClick={() => { onMode("retrofit");  onStart(); }}>Retrofit Assessment</Btn>
+        </div>
+      </div>
+
+      {/* Hero */}
+      <div style={{ background: C.sidebar, padding: "72px 40px 64px", textAlign: "center" }}>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, background: `${C.primary}25`, border: `1px solid ${C.primary}40`, borderRadius: 20, padding: "5px 16px", fontSize: 12, color: C.primary, fontWeight: 600, marginBottom: 24 }}>
+          <Leaf size={12} /> CDISC Sustainable Construction Intelligence
+        </div>
+        <h1 style={{ margin: "0 0 18px", fontSize: 44, fontWeight: 800, color: "#fff", letterSpacing: -1.5, lineHeight: 1.15 }}>
+          AI-Powered Green Building<br />
+          <span style={{ color: C.primary }}>Analysis Platform</span>
+        </h1>
+        <p style={{ margin: "0 auto 36px", fontSize: 16, color: "rgba(255,255,255,0.55)", maxWidth: 520, lineHeight: 1.7 }}>
+          Paste your project brief. Get ML-ranked sustainable material recommendations, compliance checks, carbon impact, and supplier sourcing — all in one workflow.
+        </p>
+        <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+          <Btn style={{ fontSize: 14, padding: "12px 32px" }} onClick={() => { onMode("newbuild"); onStart(); }}>
+            <Building2 size={16} /> Start New Build →
+          </Btn>
+          <Btn variant="ghost" style={{ fontSize: 14, padding: "12px 32px", borderColor: "rgba(255,255,255,0.2)", color: "#fff" }} onClick={() => { onMode("retrofit"); onStart(); }}>
+            <Wrench size={16} /> Retrofit Assessment
+          </Btn>
+        </div>
+
+        {/* Quick stats */}
+        <div style={{ display: "flex", gap: 32, justifyContent: "center", marginTop: 48 }}>
+          {[["8+", "CDISC Technologies"], ["NBC/ECBC/IS", "Standards Checked"], ["ML + Groq", "AI Stack"], ["South India", "Supplier Database"]].map(([v, l]) => (
+            <div key={l} style={{ textAlign: "center" }}>
+              <div style={{ fontSize: 22, fontWeight: 800, color: C.primary }}>{v}</div>
+              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", marginTop: 2 }}>{l}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Features grid */}
+      <div style={{ padding: "56px 40px", maxWidth: 1100, margin: "0 auto", width: "100%", boxSizing: "border-box" }}>
+        <div style={{ textAlign: "center", marginBottom: 40 }}>
+          <h2 style={{ margin: "0 0 8px", fontSize: 28, fontWeight: 800, color: C.text, letterSpacing: -0.5 }}>Everything in one workflow</h2>
+          <p style={{ margin: 0, fontSize: 14, color: C.textDim }}>From raw brief to procurement-ready recommendations in 9 steps</p>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 20 }}>
+          {features.map(({ Icon: I, title, desc, bg }) => (
+            <div key={title} style={{ background: bg, borderRadius: 14, padding: 24, border: `1px solid ${C.border}` }}>
+              <div style={{ width: 44, height: 44, background: C.white, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 14, boxShadow: "0 1px 4px rgba(0,0,0,0.08)" }}>
+                <I size={22} color={C.primary} />
+              </div>
+              <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6, color: C.text }}>{title}</div>
+              <div style={{ fontSize: 13, color: C.textMid, lineHeight: 1.6 }}>{desc}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* CTA bottom */}
+      <div style={{ background: C.white, borderTop: `1px solid ${C.border}`, padding: "32px 40px", textAlign: "center" }}>
+        <Btn style={{ fontSize: 14, padding: "12px 40px" }} onClick={() => { onMode("newbuild"); onStart(); }}>
+          Get Started — New Build Project →
+        </Btn>
+        <div style={{ marginTop: 12, fontSize: 12, color: C.textDim }}>No setup required · Works with any project brief</div>
+      </div>
     </div>
   );
 }
