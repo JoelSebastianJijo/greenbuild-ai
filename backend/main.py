@@ -1773,7 +1773,7 @@ Provide EXACTLY 5 specific, actionable recommendations numbered 1–5:
 
 Be specific to the numbers above. No markdown. Plain sentences only. Each recommendation one paragraph."""
 
-    ai_response = call_groq(prompt, max_tokens=600)
+    ai_response = call_groq(prompt)
 
     return {
         "geometry": {
@@ -1915,3 +1915,182 @@ def fetch_climate(body: GeoInput):
         }}
     except Exception as e:
         return {"status":"error","message":str(e),"data":{}}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ENERGY DESIGN — Solar PV sizing, tilt, lighting, carbon offset
+# ─────────────────────────────────────────────────────────────────────────────
+class EnergyDesignInput(BaseModel):
+    lat: float
+    lon: float
+    floor_area_m2: float
+    floors: int = 1
+    # Climate data (passed from frontend after fetch-climate)
+    solar_kwh_m2_day: float | None = None
+    avg_temp: float | None = None
+    climate_zone: str = "temperate"
+    # Building usage type
+    building_type: str = "residential"   # residential | commercial | institutional
+    # Optional: occupancy hours per day
+    occupancy_hours: float = 10.0
+    # Optional window-to-wall ratio for daylighting
+    wwr_pct: float = 25.0
+
+@app.post("/energy-design")
+def energy_design(body: EnergyDesignInput):
+    import math
+
+    # ── 1. Solar irradiance ────────────────────────────────────────────────
+    solar = body.solar_kwh_m2_day or 4.5          # kWh/m²/day
+    lat_r = math.radians(abs(body.lat))
+
+    # ── 2. Optimal tilt angle (rule-of-thumb: lat ± seasonal correction) ──
+    # Fixed tilt: latitude × 0.76 + 3.1  (Liu & Jordan simplified)
+    tilt_fixed  = round(abs(body.lat) * 0.76 + 3.1, 1)
+    tilt_summer = round(max(tilt_fixed - 15, 5), 1)
+    tilt_winter = round(tilt_fixed + 15, 1)
+
+    # ── 3. Sun path — solar altitude at solar noon ─────────────────────────
+    # Dec solstice (worst case for north hemisphere), Jun solstice (best case)
+    declination_dec = -23.45
+    declination_jun =  23.45
+    altitude_dec = round(90 - abs(body.lat) + declination_dec, 1)
+    altitude_jun = round(90 - abs(body.lat) + declination_jun, 1)
+    altitude_equinox = round(90 - abs(body.lat), 1)
+
+    # ── 4. Energy consumption estimate ────────────────────────────────────
+    # EUI (kWh/m²/yr) by building type, climate-adjusted
+    base_eui = {"residential": 80, "commercial": 160, "institutional": 120}.get(body.building_type, 100)
+    climate_multiplier = {"hot_dry": 1.25, "hot_humid": 1.30, "cold": 1.40, "composite": 1.10, "temperate": 1.0}.get(body.climate_zone, 1.0)
+    eui = round(base_eui * climate_multiplier, 1)
+    annual_kwh = round(body.floor_area_m2 * eui, 0)
+    monthly_kwh = round(annual_kwh / 12, 0)
+    daily_kwh   = round(annual_kwh / 365, 1)
+
+    # ── 5. Natural lighting potential ─────────────────────────────────────
+    daylight_factor = min(body.wwr_pct / 100 * 2.5, 1.5)         # simplified DF %
+    daylit_hours = min(body.occupancy_hours, 10) * 0.65           # assume 65% hours have useful daylight
+    lighting_saving_pct = round(min(daylight_factor * 20, 45), 1) # up to 45% lighting energy saved
+    lighting_kwh_saved  = round(annual_kwh * 0.25 * (lighting_saving_pct / 100), 0)
+
+    # ── 6. Net energy after natural lighting ──────────────────────────────
+    net_annual_kwh = annual_kwh - lighting_kwh_saved
+
+    # ── 7. Solar PV sizing ────────────────────────────────────────────────
+    # Performance ratio (PR) = 0.80 (accounts for inverter, wiring, temp losses)
+    pr = 0.80
+    # Available roof area = floor_area / floors × 0.60 (usable roof fraction)
+    roof_area_m2 = round((body.floor_area_m2 / max(body.floors, 1)) * 0.60, 1)
+    # Panel: 400Wp, 2m² each → 200 Wp/m²
+    max_kwp_from_roof = round(roof_area_m2 * 0.200, 2)            # kWp limited by roof
+    # Required kWp to cover net annual load
+    req_kwp = round(net_annual_kwh / (solar * 365 * pr), 2)
+    # Final system size (min of required vs roof capacity)
+    system_kwp = round(min(req_kwp, max_kwp_from_roof), 2)
+    # Actual annual generation
+    pv_gen_kwh = round(system_kwp * solar * 365 * pr, 0)
+    # Coverage %
+    coverage_pct = round(min(pv_gen_kwh / net_annual_kwh * 100, 100), 1) if net_annual_kwh > 0 else 100
+    # Number of panels (400Wp)
+    num_panels = math.ceil(system_kwp * 1000 / 400)
+
+    # ── 8. Battery storage ────────────────────────────────────────────────
+    # 1 day of autonomy at 0.8 DoD
+    daily_load_kwh  = daily_kwh
+    battery_kwh     = round(daily_load_kwh / 0.80, 1)
+    battery_kwh_2d  = round(battery_kwh * 2, 1)
+
+    # ── 9. Cost estimate (India, ₹) ───────────────────────────────────────
+    pv_cost_per_kwp = 55000       # ₹/kWp installed (2024 India average)
+    battery_cost_per_kwh = 18000  # ₹/kWh (Li-ion)
+    pv_install_cost   = round(system_kwp * pv_cost_per_kwp, 0)
+    battery_install_1d = round(battery_kwh   * battery_cost_per_kwh, 0)
+    battery_install_2d = round(battery_kwh_2d * battery_cost_per_kwh, 0)
+    total_system_cost  = pv_install_cost + battery_install_1d
+
+    # ── 10. Carbon footprint reduction ────────────────────────────────────
+    # India grid emission factor: 0.82 kg CO2/kWh (CEA 2023)
+    grid_ef = 0.82
+    carbon_offset_kg   = round(pv_gen_kwh * grid_ef, 0)
+    carbon_offset_trees = round(carbon_offset_kg / 21, 0)   # 1 tree ≈ 21 kg CO2/yr
+    payback_yrs  = round(pv_install_cost / (pv_gen_kwh * 8.0), 1)  # ₹8/kWh avoided tariff
+
+    # ── 11. Monthly solar production (seasonal variation) ─────────────────
+    monthly_factors = [0.80, 0.85, 0.95, 1.00, 1.05, 0.95,
+                       0.85, 0.88, 0.92, 0.95, 0.88, 0.78]
+    avg_monthly_gen = pv_gen_kwh / 12
+    monthly_gen = [{"month": m, "gen_kwh": round(avg_monthly_gen * f, 0), "load_kwh": round(monthly_kwh, 0)}
+                   for m, f in zip(["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"], monthly_factors)]
+
+    # ── 12. AI narrative ──────────────────────────────────────────────────
+    prompt = f"""You are a solar energy consultant for a building in {body.climate_zone} climate at latitude {body.lat}°.
+
+Building: {body.building_type}, {body.floor_area_m2}m² total, {body.floors} floors.
+Solar resource: {solar} kWh/m²/day (NASA POWER)
+Optimal fixed tilt: {tilt_fixed}°
+Annual energy demand: {annual_kwh:,.0f} kWh/yr (EUI: {eui} kWh/m²/yr)
+Natural lighting saving: {lighting_saving_pct}% of lighting load ({lighting_kwh_saved:,.0f} kWh/yr)
+Net demand after daylighting: {net_annual_kwh:,.0f} kWh/yr
+PV system: {system_kwp} kWp ({num_panels} panels × 400Wp), covers {coverage_pct}% of demand
+Battery: {battery_kwh} kWh (1-day autonomy)
+Total system cost: ₹{total_system_cost/1e5:.1f} lakhs | Payback: {payback_yrs} years
+Carbon offset: {carbon_offset_kg/1000:.1f} tCO2/yr ≈ {carbon_offset_trees} trees
+
+Write EXACTLY 3 short paragraphs (no bullet points, no markdown):
+1. Summary of energy profile and solar opportunity for this building.
+2. Key recommendation for the PV system and daylighting strategy.
+3. One additional passive/hybrid strategy (wind, biogas, or thermal) relevant to this climate.
+
+Be specific. Plain sentences only. Under 200 words total."""
+
+    narrative = call_groq(prompt)
+
+    return {
+        "status": "success",
+        "sun_path": {
+            "tilt_fixed_deg":   tilt_fixed,
+            "tilt_summer_deg":  tilt_summer,
+            "tilt_winter_deg":  tilt_winter,
+            "altitude_dec_deg": altitude_dec,
+            "altitude_jun_deg": altitude_jun,
+            "altitude_equinox_deg": altitude_equinox,
+        },
+        "energy": {
+            "eui_kwh_m2_yr":      eui,
+            "annual_kwh":         annual_kwh,
+            "monthly_kwh":        monthly_kwh,
+            "daily_kwh":          daily_kwh,
+            "net_annual_kwh":     net_annual_kwh,
+            "lighting_saving_pct": lighting_saving_pct,
+            "lighting_kwh_saved": lighting_kwh_saved,
+        },
+        "pv_system": {
+            "system_kwp":     system_kwp,
+            "num_panels":     num_panels,
+            "roof_area_m2":   roof_area_m2,
+            "max_kwp_roof":   max_kwp_from_roof,
+            "pv_gen_kwh_yr":  pv_gen_kwh,
+            "coverage_pct":   coverage_pct,
+            "pr":             pr,
+        },
+        "battery": {
+            "battery_1d_kwh": battery_kwh,
+            "battery_2d_kwh": battery_kwh_2d,
+        },
+        "financials": {
+            "pv_install_cost_inr":       pv_install_cost,
+            "battery_1d_cost_inr":       battery_install_1d,
+            "battery_2d_cost_inr":       battery_install_2d,
+            "total_system_cost_inr":     total_system_cost,
+            "payback_yrs":               payback_yrs,
+            "annual_savings_inr":        round(pv_gen_kwh * 8.0, 0),
+        },
+        "carbon": {
+            "grid_ef_kg_kwh":     grid_ef,
+            "annual_offset_kg":   carbon_offset_kg,
+            "annual_offset_tco2": round(carbon_offset_kg / 1000, 2),
+            "equiv_trees":        carbon_offset_trees,
+        },
+        "monthly_generation": monthly_gen,
+        "ai_narrative": narrative,
+    }

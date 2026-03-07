@@ -134,10 +134,11 @@ const NAV = [
   { id: "params",       label: "Parameters",         Icon: SlidersHorizontal, step: 2 },
   { id: "analysis",     label: "Material Analysis",  Icon: BarChart2,         step: 3 },
   { id: "components",   label: "Components",         Icon: Layers,            step: 4 },
-  { id: "siteanalysis", label: "Site & Compliance",  Icon: MapPin,            step: 5 },
-  { id: "tracker",      label: "Impact Tracker",     Icon: GitCompare,        step: 6 },
-  { id: "suppliers",    label: "Supplier Finder",    Icon: Truck,             step: 7 },
-  { id: "export",       label: "Export",             Icon: Download,          step: 8 },
+  { id: "siteanalysis",  label: "Site & Compliance",  Icon: MapPin,            step: 5 },
+  { id: "energydesign", label: "Energy Design",      Icon: Zap,               step: 6 },
+  { id: "tracker",      label: "Impact Tracker",     Icon: GitCompare,        step: 7 },
+  { id: "suppliers",    label: "Supplier Finder",    Icon: Truck,             step: 8 },
+  { id: "export",       label: "Export",             Icon: Download,          step: 9 },
 ];
 
 const RETROFIT_NAV = [
@@ -410,7 +411,7 @@ export default function App() {
   const [warning,          setWarning]           = useState({ show: false, score: null, grade: null, componentLabel: null, seismicNote: null, pendingAction: null });
   const [siteParams,       setSiteParams]        = useState({
     moisture_content: "", bearing_capacity: "", clay_pct: "", sand_pct: "", plasticity_index: "",
-    annual_rainfall: "", avg_temp: "", peak_temp: "",
+    annual_rainfall: "", avg_temp: "", peak_temp: "", solar_kwh_m2_day: "", climate_zone_est: "", lat: "", lon: "",
   });
   const [supplierResult,   setSupplierResult]   = useState(null);
   const [loadingSuppliers, setLoadingSuppliers] = useState(false);
@@ -418,6 +419,10 @@ export default function App() {
   const [dxfResult,        setDxfResult]        = useState(null);
   const [loadingDxf,       setLoadingDxf]       = useState(false);
   const [loadingGeo,       setLoadingGeo]       = useState(false);
+  // ── Energy Design state ───────────────────────────────────────────────────
+  const [energyResult,     setEnergyResult]     = useState(null);
+  const [loadingEnergy,    setLoadingEnergy]    = useState(false);
+  const [energyError,      setEnergyError]      = useState(null);
   // ── Retrofit state ────────────────────────────────────────────────────────
   const [retroBrief,       setRetroBrief]        = useState("");
   const [retroBuilding,    setRetroBuilding]      = useState({
@@ -633,6 +638,18 @@ export default function App() {
     setLoadingCompliance(false);
   };
 
+  const handleEnergyDesign = async (payload) => {
+    setLoadingEnergy(true);
+    setEnergyError(null);
+    try {
+      const res = await axios.post(`${API}/energy-design`, payload);
+      setEnergyResult(res.data);
+    } catch (e) {
+      setEnergyError("Energy design calculation failed. Ensure backend is running.");
+    }
+    setLoadingEnergy(false);
+  };
+
   // Auto-fetch soil + climate from location string
   const handleFetchGeoData = useCallback(async (locationStr) => {
     const loc = locationStr || editedParams?.location || "";
@@ -647,6 +664,7 @@ export default function App() {
       if (!geoRes.data?.length) { setLoadingGeo(false); return; }
       const { lat, lon } = geoRes.data[0];
       const latF = parseFloat(lat), lonF = parseFloat(lon);
+      setSiteParams(sp => ({ ...sp, lat: String(latF), lon: String(lonF) }));
 
       // ── Soil: call SoilGrids directly from frontend ──
       try {
@@ -673,13 +691,15 @@ export default function App() {
 
       // ── Climate: call NASA POWER directly from frontend ──
       try {
-        const nasaUrl = `https://power.larc.nasa.gov/api/temporal/climatology/point?parameters=T2M,PRECTOTCORR&community=RE&longitude=${lonF}&latitude=${latF}&format=JSON`;
+        const nasaUrl = `https://power.larc.nasa.gov/api/temporal/climatology/point?parameters=T2M,PRECTOTCORR,ALLSKY_SFC_SW_DWN&community=RE&longitude=${lonF}&latitude=${latF}&format=JSON`;
         const climRes = await axios.get(nasaUrl, { headers: { "User-Agent": "GreenBuildAI/1.0" } });
         const params = climRes.data?.properties?.parameter || {};
         const monthlyTemp = Object.entries(params.T2M || {}).filter(([k]) => k !== "ANN").map(([,v]) => v).filter(v => v !== -999);
         const monthlyRain = Object.entries(params.PRECTOTCORR || {}).filter(([k]) => k !== "ANN").map(([,v]) => v).filter(v => v !== -999);
+        const monthlySolar = Object.entries(params.ALLSKY_SFC_SW_DWN || {}).filter(([k]) => k !== "ANN").map(([,v]) => v).filter(v => v !== -999);
         const avgTemp = monthlyTemp.length ? +(monthlyTemp.reduce((a,b)=>a+b,0)/monthlyTemp.length).toFixed(1) : null;
         const rainfall = monthlyRain.length ? Math.round(monthlyRain.reduce((a,b)=>a+b,0) * 30) : null;
+        const solar = monthlySolar.length ? +(monthlySolar.reduce((a,b)=>a+b,0)/monthlySolar.length).toFixed(2) : null;
         const cz = avgTemp && rainfall
           ? avgTemp > 24 && rainfall > 1500 ? "hot_humid"
           : avgTemp > 24 && rainfall < 800  ? "hot_dry"
@@ -690,6 +710,8 @@ export default function App() {
           ...sp,
           annual_rainfall: rainfall != null ? String(rainfall) : sp.annual_rainfall,
           avg_temp:        avgTemp  != null ? String(avgTemp)  : sp.avg_temp,
+          solar_kwh_m2_day: solar  != null ? String(solar)    : sp.solar_kwh_m2_day,
+          climate_zone_est: cz     != null ? cz               : sp.climate_zone_est,
         }));
         if (cz) updateParam("climate_zone", cz);
       } catch {}
@@ -702,20 +724,32 @@ export default function App() {
   const handleDxfUpload = useCallback(async (file) => {
     if (!file) return;
     setLoadingDxf(true);
+    setDxfResult(null);
     try {
       const text = await file.text();
+      if (!text || text.trim().length < 20) {
+        setDxfResult({ error: "File appears empty or unreadable. Ensure it is a valid .dxf file." });
+        setLoadingDxf(false);
+        return;
+      }
       const res = await axios.post(`${API}/analyse-dxf`, {
         dxf_content: text,
         climate_zone:    editedParams?.climate_zone    || "hot_humid",
         avg_temp:        parseFloat(editedParams?.avg_temp || siteParams.avg_temp) || 30,
         annual_rainfall: parseFloat(editedParams?.annual_rainfall || siteParams.annual_rainfall) || 2500,
       });
-      setDxfResult(res.data);
-      // Auto-fill floor area from DXF
-      if (res.data.geometry?.floor_area_m2) {
-        updateParam("area", Math.round(res.data.geometry.floor_area_m2));
+      if (res.data?.error) {
+        setDxfResult({ error: res.data.error });
+      } else {
+        setDxfResult(res.data);
+        if (res.data.geometry?.floor_area_m2) {
+          updateParam("area", Math.round(res.data.geometry.floor_area_m2));
+        }
       }
-    } catch {}
+    } catch (e) {
+      const msg = e?.response?.data?.detail || e?.response?.data?.error || e?.message || "Unknown error";
+      setDxfResult({ error: "Upload failed: " + msg + ". Check the backend is running." });
+    }
     setLoadingDxf(false);
   }, [editedParams, siteParams, updateParam]);
 
@@ -1134,6 +1168,7 @@ export default function App() {
       case "analysis":     return <AnalysisPanel options={options} bestOption={bestOption} onNav={setActiveNav} editedParams={editedParams} />;
       case "components":   return <ComponentsPanel options={options} components={components} loadingComp={loadingComp} expandedComp={expandedComp} setExpandedComp={setExpandedComp} onComponents={handleComponents} onNav={setActiveNav} supplierResult={supplierResult} loadingSuppliers={loadingSuppliers} onSuppliers={handleSuppliers} />;
       case "siteanalysis": return <SiteAnalysisPanel editedParams={editedParams} options={options} siteParams={siteParams} updateSP={updateSP} onNav={setActiveNav} complianceInputs={complianceInputs} updateCI={updateCI} complianceResult={complianceResult} loadingCompliance={loadingCompliance} onCompliance={handleCompliance} dxfResult={dxfResult} />;
+      case "energydesign": return <EnergyDesignPanel extractedParams={editedParams} climateData={siteParams} onRun={handleEnergyDesign} loading={loadingEnergy} result={energyResult} error={energyError} />;
       case "tracker":      return <TrackerPanel editedParams={editedParams} options={options} trackerSubs={trackerSubs} setTrackerSubs={setTrackerSubs} trackerResult={trackerResult} baselineResult={baselineResult} loadingTracker={loadingTracker} onTracker={handleTracker} onNav={setActiveNav} />;
       case "suppliers":    return <SupplierPanel components={components} supplierResult={supplierResult} loadingSuppliers={loadingSuppliers} onSuppliers={handleSuppliers} supplierLocation={supplierLocation} setSupplierLocation={setSupplierLocation} onNav={setActiveNav} editedParams={editedParams} />;
       case "chatbot":      return <ChatbotPanel chatMessages={chatMessages} chatInput={chatInput} setChatInput={setChatInput} loadingChat={loadingChat} onChat={handleChat} onChatKey={handleChatKey} editedParams={editedParams} chatEndRef={chatEndRef} />;
@@ -3637,6 +3672,329 @@ function WorkforceResults({ inputWorkers, optWorkers, convDays, cdiscDays, daysS
         Optimal = workers to complete {totalArea?.toLocaleString()}m² in {duration} days at CDISC speed ×{avgMult?.toFixed(2)}. Labour ₹{labourRate}/day + 15% overhead.
       </div>}
     </Card>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ENERGY DESIGN PANEL
+// ─────────────────────────────────────────────────────────────────────────────
+
+function SunDialSVG({ tilt, altitude }) {
+  // Simple arc diagram showing sun angle and panel tilt
+  const cx = 110, cy = 130, r = 80;
+  const toRad = d => (d * Math.PI) / 180;
+  // Sun position arc: altitude from horizon
+  const sunAngle = 90 - altitude;
+  const sx = cx + r * Math.sin(toRad(sunAngle));
+  const sy = cy - r * Math.cos(toRad(sunAngle));
+  // Panel line: tilt from horizontal
+  const px1 = cx - 50, py1 = cy;
+  const px2 = cx + 50 * Math.cos(toRad(tilt));
+  const py2 = cy - 50 * Math.sin(toRad(tilt));
+  return (
+    <svg width={220} height={160} style={{ display: "block", margin: "0 auto" }}>
+      {/* Ground */}
+      <line x1={20} y1={cy} x2={200} y2={cy} stroke="#E2E8F0" strokeWidth={2} />
+      {/* Sun arc */}
+      <path d={`M ${20} ${cy} A ${r} ${r} 0 0 1 ${200} ${cy}`} fill="none" stroke="#FEF08A" strokeWidth={1.5} strokeDasharray="4 3" />
+      {/* Sun circle */}
+      <circle cx={sx} cy={sy} r={10} fill="#FDE047" />
+      <line cx={sx} cy={sy} x1={sx} y1={sy} x2={cx} y2={cy} stroke="#FDE047" strokeWidth={1} strokeDasharray="3 2" />
+      {/* Panel */}
+      <line x1={px1} y1={py1} x2={px2} y2={py2} stroke="#0D9E73" strokeWidth={4} strokeLinecap="round" />
+      {/* Tilt arc */}
+      <path d={`M ${cx + 24} ${cy} A 24 24 0 0 0 ${cx + 24 * Math.cos(toRad(tilt))} ${cy - 24 * Math.sin(toRad(tilt))}`} fill="none" stroke="#0D9E7380" strokeWidth={1.5} />
+      {/* Labels */}
+      <text x={cx + 28} y={cy - 10} fontSize={9} fill="#0D9E73" fontWeight={700}>{tilt}°</text>
+      <text x={sx + 12} y={sy - 4} fontSize={9} fill="#92400E" fontWeight={700}>{altitude}°</text>
+      <text x={50} y={cy + 14} fontSize={9} fill="#94A3B8">Panel Tilt</text>
+      <text x={140} y={sy + 20} fontSize={9} fill="#94A3B8">Sun Alt.</text>
+    </svg>
+  );
+}
+
+function MonthlyGenChart({ data }) {
+  return (
+    <ResponsiveContainer width="100%" height={180}>
+      <BarChart data={data} margin={{ top: 4, right: 8, left: -20, bottom: 4 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke={C.border} vertical={false} />
+        <XAxis dataKey="month" tick={{ fontSize: 10, fill: C.textDim }} />
+        <YAxis tick={{ fontSize: 10, fill: C.textDim }} />
+        <Tooltip
+          contentStyle={{ fontSize: 12, borderRadius: 8, border: `1px solid ${C.border}` }}
+          formatter={(v, name) => [`${v.toLocaleString()} kWh`, name === "gen_kwh" ? "PV Generation" : "Load"]}
+        />
+        <Legend wrapperStyle={{ fontSize: 11 }} formatter={n => n === "gen_kwh" ? "PV Generation" : "Building Load"} />
+        <Bar dataKey="load_kwh" fill={`${C.amber}50`} radius={[3, 3, 0, 0]} name="load_kwh" />
+        <Bar dataKey="gen_kwh"  fill={C.primary}        radius={[3, 3, 0, 0]} name="gen_kwh" />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+function EnergyDesignPanel({ extractedParams, climateData, onRun, loading, result, error }) {
+  const [buildingType, setBuildingType]     = useState("residential");
+  const [occupancyHrs, setOccupancyHrs]     = useState("10");
+  const [manualArea,   setManualArea]       = useState("");
+  const [manualFloors, setManualFloors]     = useState("");
+  const [manualSolar,  setManualSolar]      = useState("");
+
+  // Sync building type from brief on first load
+  useEffect(() => {
+    if (extractedParams?.building_type) setBuildingType(extractedParams.building_type);
+  }, [extractedParams?.building_type]);
+
+  // Prefill from extracted params / climate
+  const floorArea = manualArea   || extractedParams?.area || extractedParams?.floor_area_m2 || "";
+  const floors    = manualFloors || extractedParams?.floors || "1";
+  const solar     = manualSolar  || climateData?.solar_kwh_m2_day || "";
+  const lat       = climateData?.lat || 12.9;
+  const lon       = climateData?.lon || 77.6;
+  const wwr       = extractedParams?.wwr_pct || 25;
+  const climate   = climateData?.climate_zone_est || extractedParams?.climate_zone || "temperate";
+  // Auto-set buildingType from brief if not manually changed
+  const effectiveBuildingType = buildingType !== "residential"
+    ? buildingType
+    : (extractedParams?.building_type || buildingType);
+
+  const canRun = floorArea && lat && !loading;
+
+  function handleRun() {
+    onRun({
+      lat: Number(lat),
+      lon: Number(lon),
+      floor_area_m2:  Number(floorArea),
+      floors:         Number(floors),
+      solar_kwh_m2_day: solar ? Number(solar) : null,
+      avg_temp:       climateData?.avg_temp || null,
+      climate_zone:   climate,
+      building_type:  effectiveBuildingType,
+      occupancy_hours: Number(occupancyHrs),
+      wwr_pct:        Number(wwr),
+    });
+  }
+
+  const R = result;
+
+  return (
+    <div>
+      <SectionTitle
+        sub="Full pipeline: sun path → tilt → lighting → energy demand → PV sizing → battery → carbon offset."
+      >
+        ⚡ Energy Design
+      </SectionTitle>
+
+      {/* Input card */}
+      <Card style={{ marginBottom: 24 }}>
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 16, color: C.text }}>Building Energy Inputs</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 14 }}>
+          <InputField label="Floor Area (m²)" value={String(floorArea)} onChange={setManualArea} type="number" />
+          <InputField label="Floors" value={String(floors)} onChange={setManualFloors} type="number" />
+          <InputField label="Building Type" value={buildingType} onChange={setBuildingType}
+            options={[{key:"residential",label:"Residential"},{key:"commercial",label:"Commercial"},{key:"institutional",label:"Institutional"}]} />
+          <InputField label="Occupancy Hours/Day" value={occupancyHrs} onChange={setOccupancyHrs} type="number" />
+          <InputField label="Solar Irradiance (kWh/m²/day)" value={String(solar)} onChange={setManualSolar} type="number" />
+          <div>
+            <Label>Climate Zone</Label>
+            <div style={{ padding: "9px 12px", background: C.bg, borderRadius: 8, border: `1px solid ${C.border}`, fontSize: 13, color: C.textMid }}>
+              {climate} {climateData ? "✓ auto" : "(from params)"}
+            </div>
+          </div>
+        </div>
+        <div style={{ marginTop: 18, display: "flex", alignItems: "center", gap: 14 }}>
+          <Btn onClick={handleRun} disabled={!canRun}>
+            <Zap size={14} /> {loading ? "Calculating…" : "Run Energy Design →"}
+          </Btn>
+          {!floorArea && <span style={{ fontSize: 12, color: C.amber }}>⚠ Floor area not found — enter manually or complete Project Brief + fetch geo data first</span>}
+          {error && <span style={{ fontSize: 12, color: C.red }}>{error}</span>}
+        </div>
+      </Card>
+
+      {!R && !loading && (
+        <EmptyState Icon={Zap} message="Run Energy Design to see solar PV sizing, tilt angles, battery storage, and carbon offset for this building." />
+      )}
+      {loading && (
+        <div style={{ textAlign: "center", padding: 60, color: C.textDim }}>
+          <div style={{ fontSize: 32, marginBottom: 12 }}>⚡</div>
+          <div>Calculating sun path, energy demand & PV system…</div>
+        </div>
+      )}
+
+      {R && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+
+          {/* ── Row 1: Top KPIs ── */}
+          {(() => { _statCardIdx = 0; return null; })()}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 16 }}>
+            <StatCard label="PV System Size"     value={`${R.pv_system.system_kwp} kWp`}  sub={`${R.pv_system.num_panels} panels × 400Wp`}   Icon={Zap}    color={C.primary} />
+            <StatCard label="Demand Coverage"    value={`${R.pv_system.coverage_pct}%`}    sub={`${(R.pv_system.pv_gen_kwh_yr/1000).toFixed(1)} MWh/yr generated`} Icon={CloudSun} color={C.primary} />
+            <StatCard label="Carbon Offset"      value={`${R.carbon.annual_offset_tco2} tCO₂/yr`} sub={`≈ ${R.carbon.equiv_trees} trees`}      Icon={Leaf}   color={C.primary} />
+            <StatCard label="Payback Period"     value={`${R.financials.payback_yrs} yrs`} sub={`₹${(R.financials.total_system_cost_inr/1e5).toFixed(1)}L install cost`} Icon={CircleDollarSign} color={C.amber} />
+          </div>
+
+          {/* ── Row 2: Sun Path + Energy Demand ── */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+            <Card>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>☀ Sun Path & Panel Tilt</div>
+              <div style={{ fontSize: 11, color: C.textDim, marginBottom: 12 }}>Lat {lat}° — optimal fixed tilt for max annual yield</div>
+              <SunDialSVG tilt={R.sun_path.tilt_fixed_deg} altitude={R.sun_path.altitude_equinox_deg} />
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, marginTop: 14 }}>
+                {[
+                  ["Fixed Tilt", `${R.sun_path.tilt_fixed_deg}°`,  C.primary],
+                  ["Summer Tilt",`${R.sun_path.tilt_summer_deg}°`, C.textMid],
+                  ["Winter Tilt",`${R.sun_path.tilt_winter_deg}°`, C.textMid],
+                  ["Dec Altitude",`${R.sun_path.altitude_dec_deg}°`, C.amber],
+                  ["Equinox Alt.",`${R.sun_path.altitude_equinox_deg}°`, C.primary],
+                  ["Jun Altitude",`${R.sun_path.altitude_jun_deg}°`, C.primary],
+                ].map(([k, v, c]) => (
+                  <div key={k} style={{ background: C.bg, borderRadius: 8, padding: "8px 10px", border: `1px solid ${C.border}` }}>
+                    <div style={{ fontSize: 10, color: C.textDim, textTransform: "uppercase", letterSpacing: 0.7 }}>{k}</div>
+                    <div style={{ fontSize: 16, fontWeight: 800, color: c, marginTop: 2 }}>{v}</div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+
+            <Card>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>🏗 Energy Profile</div>
+              <div style={{ fontSize: 11, color: C.textDim, marginBottom: 14 }}>{buildingType} · {climate} · EUI {R.energy.eui_kwh_m2_yr} kWh/m²/yr</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                {[
+                  ["Gross Demand",    `${(R.energy.annual_kwh/1000).toFixed(1)} MWh/yr`, C.text],
+                  ["Daily Load",      `${R.energy.daily_kwh} kWh/day`,                  C.text],
+                  ["Lighting Saving", `${R.energy.lighting_saving_pct}%`,               C.primary],
+                  ["Light kWh Saved", `${(R.energy.lighting_kwh_saved/1000).toFixed(1)} MWh/yr`, C.primary],
+                  ["Net Demand",      `${(R.energy.net_annual_kwh/1000).toFixed(1)} MWh/yr`, C.amber],
+                  ["Monthly Avg",     `${(R.energy.monthly_kwh/1000).toFixed(2)} MWh`, C.textMid],
+                ].map(([k, v, c]) => (
+                  <div key={k} style={{ background: C.bg, borderRadius: 8, padding: "10px 12px", border: `1px solid ${C.border}` }}>
+                    <div style={{ fontSize: 10, color: C.textDim, textTransform: "uppercase", letterSpacing: 0.7 }}>{k}</div>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: c, marginTop: 2 }}>{v}</div>
+                  </div>
+                ))}
+              </div>
+              {/* Natural lighting bar */}
+              <div style={{ marginTop: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: C.textDim, marginBottom: 4 }}>
+                  <span>Natural Lighting Offset</span>
+                  <span style={{ fontWeight: 700, color: C.primary }}>{R.energy.lighting_saving_pct}% of lighting load</span>
+                </div>
+                <div style={{ height: 7, borderRadius: 4, background: C.border, overflow: "hidden" }}>
+                  <div style={{ height: "100%", width: `${R.energy.lighting_saving_pct}%`, background: C.primary, borderRadius: 4, transition: "width 1s" }} />
+                </div>
+              </div>
+            </Card>
+          </div>
+
+          {/* ── Row 3: PV System + Battery ── */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+            <Card>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 14 }}>🔆 Solar PV System Design</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                {[
+                  ["System Size",     `${R.pv_system.system_kwp} kWp`,        C.primary],
+                  ["No. of Panels",   `${R.pv_system.num_panels} panels`,     C.text],
+                  ["Roof Area Used",  `${R.pv_system.roof_area_m2} m²`,       C.text],
+                  ["Max Roof Capacity",`${R.pv_system.max_kwp_roof} kWp`,     C.textMid],
+                  ["Annual Gen",      `${(R.pv_system.pv_gen_kwh_yr/1000).toFixed(1)} MWh`, C.primary],
+                  ["Perf. Ratio",     `${(R.pv_system.pr * 100).toFixed(0)}%`, C.primary],
+                ].map(([k, v, c]) => (
+                  <div key={k} style={{ background: C.bg, borderRadius: 8, padding: "10px 12px", border: `1px solid ${C.border}` }}>
+                    <div style={{ fontSize: 10, color: C.textDim, textTransform: "uppercase", letterSpacing: 0.7 }}>{k}</div>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: c, marginTop: 2 }}>{v}</div>
+                  </div>
+                ))}
+              </div>
+              {/* Coverage bar */}
+              <div style={{ marginTop: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: C.textDim, marginBottom: 4 }}>
+                  <span>Demand Coverage</span>
+                  <span style={{ fontWeight: 700, color: R.pv_system.coverage_pct >= 80 ? C.primary : C.amber }}>{R.pv_system.coverage_pct}%</span>
+                </div>
+                <div style={{ height: 10, borderRadius: 5, background: C.border, overflow: "hidden" }}>
+                  <div style={{ height: "100%", width: `${R.pv_system.coverage_pct}%`, background: R.pv_system.coverage_pct >= 80 ? C.primary : C.amber, borderRadius: 5, transition: "width 1.2s" }} />
+                </div>
+              </div>
+            </Card>
+
+            <Card>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 14 }}>🔋 Battery Storage & Financials</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 14 }}>
+                {[
+                  ["1-Day Battery",   `${R.battery.battery_1d_kwh} kWh`,     C.primary],
+                  ["2-Day Battery",   `${R.battery.battery_2d_kwh} kWh`,     C.textMid],
+                  ["PV Install Cost", `₹${(R.financials.pv_install_cost_inr/1e5).toFixed(1)}L`, C.text],
+                  ["Battery (1-Day)", `₹${(R.financials.battery_1d_cost_inr/1e5).toFixed(1)}L`, C.text],
+                  ["Annual Savings",  `₹${(R.financials.annual_savings_inr/1e3).toFixed(0)}k/yr`, C.primary],
+                  ["Payback",         `${R.financials.payback_yrs} yrs`,      C.amber],
+                ].map(([k, v, c]) => (
+                  <div key={k} style={{ background: C.bg, borderRadius: 8, padding: "10px 12px", border: `1px solid ${C.border}` }}>
+                    <div style={{ fontSize: 10, color: C.textDim, textTransform: "uppercase", letterSpacing: 0.7 }}>{k}</div>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: c, marginTop: 2 }}>{v}</div>
+                  </div>
+                ))}
+              </div>
+              {/* Total cost pill */}
+              <div style={{ background: C.pastelGreen, borderRadius: 10, padding: "12px 16px", border: `1px solid ${C.primary}20`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div>
+                  <div style={{ fontSize: 11, color: C.textDim, textTransform: "uppercase", letterSpacing: 0.7 }}>Total System (PV + 1-Day Battery)</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: C.primary, marginTop: 2 }}>₹{(R.financials.total_system_cost_inr / 1e5).toFixed(1)} Lakhs</div>
+                </div>
+                <Leaf size={28} color={C.primary} />
+              </div>
+            </Card>
+          </div>
+
+          {/* ── Row 4: Monthly chart + carbon ── */}
+          <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 16 }}>
+            <Card>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 14 }}>📊 Monthly Generation vs Load</div>
+              <MonthlyGenChart data={R.monthly_generation} />
+            </Card>
+
+            <Card>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 14 }}>🌱 Carbon Offset</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {[
+                  ["Grid Emission Factor", `${R.carbon.grid_ef_kg_kwh} kg/kWh`, C.text],
+                  ["Annual CO₂ Offset",    `${R.carbon.annual_offset_tco2} tCO₂`, C.primary],
+                  ["Equivalent Trees",     `${R.carbon.equiv_trees} trees/yr`,    C.primary],
+                ].map(([k, v, c]) => (
+                  <div key={k} style={{ background: C.pastelGreen, borderRadius: 8, padding: "10px 14px", border: `1px solid ${C.border}` }}>
+                    <div style={{ fontSize: 10, color: C.textDim, textTransform: "uppercase", letterSpacing: 0.7 }}>{k}</div>
+                    <div style={{ fontSize: 16, fontWeight: 700, color: c, marginTop: 2 }}>{v}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{ marginTop: 14, background: C.bg, borderRadius: 8, padding: "10px 12px", border: `1px solid ${C.border}` }}>
+                <div style={{ fontSize: 10, color: C.textDim, marginBottom: 4 }}>25-Year Lifetime Offset</div>
+                <div style={{ fontSize: 18, fontWeight: 800, color: C.primary }}>{(R.carbon.annual_offset_tco2 * 25).toFixed(0)} tCO₂</div>
+                <div style={{ fontSize: 11, color: C.textDim }}>CEA 2023 grid factor</div>
+              </div>
+            </Card>
+          </div>
+
+          {/* ── Row 5: AI Narrative ── */}
+          {R.ai_narrative && (
+            <Card style={{ background: C.pastelBlue }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
+                <div style={{ width: 36, height: 36, background: C.white, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 1px 4px rgba(0,0,0,0.08)" }}>
+                  <BrainCircuit size={18} color={C.primary} />
+                </div>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>AI Energy Consultant</div>
+                  <div style={{ fontSize: 11, color: C.textDim }}>Groq LLaMA 3.3 · Site-specific recommendations</div>
+                </div>
+              </div>
+              {R.ai_narrative.split("\n\n").filter(Boolean).map((para, i) => (
+                <p key={i} style={{ margin: i === 0 ? 0 : "12px 0 0", fontSize: 13.5, color: C.text, lineHeight: 1.75 }}>{para}</p>
+              ))}
+            </Card>
+          )}
+
+        </div>
+      )}
+    </div>
   );
 }
 
